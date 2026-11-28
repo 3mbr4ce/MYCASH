@@ -1,15 +1,66 @@
 {
-  "version": "1.1",
-  "note": "Zentrale MYSUITE-App-Liste. Alle Apps übernehmen Name, Kürzel, Beschreibung und Status 1:1 von hier.",
+  "version": "1.3",
+  "note": "EINZIGE QUELLE für das MYSUITE-Footer-Popup \"All MY APPS\". Gepflegt nur vom MYSUITE Manager. Jede App liest diese Datei bei JEDEM Build frisch ein (Pfad /workspace/mysuite/mysuite-apps.json) und übernimmt Reihenfolge, Name, Kürzel, Beschreibung und paused 1:1. Nicht abtippen, nicht hart codieren, keine Änderungsmeldung abwarten.",
   "apps": [
-    {"name": "MYEP",     "letters": "EP", "paused": false, "description": "Central command for your work: prompt archives, stories and vault."},
-    {"name": "MYSCAN",   "letters": "SC", "paused": false, "description": "Desk scanner that sends documents to MYEP."},
-    {"name": "MYYT",     "letters": "YT", "paused": false, "description": "Watch and control YouTube on PC, phone and TV."},
-    {"name": "MYAI",     "letters": "AI", "paused": false, "description": "Browser extension for Grok, Gemini and ChatGPT."},
-    {"name": "MYCLIP",   "letters": "CL", "paused": false, "description": "Clipboard manager with a floating bubble and history."},
-    {"name": "MYBEATS",  "letters": "BE", "paused": false, "description": "Offline binaural-beat generator."},
-    {"name": "MYLIGHT",  "letters": "LI", "paused": false, "description": "Screen light and LED ticker."},
-    {"name": "MYAI APP", "letters": "AI", "paused": true,  "description": "Standalone MYAI app."},
-    {"name": "myfam",    "letters": "FA", "paused": true,  "description": "Private family heritage archive: members, tree and chronicles."}
+    {
+      "name": "MYEP",
+      "letters": "EP",
+      "paused": false,
+      "description": "Central command for your work: prompt archives, stories and vault."
+    },
+    {
+      "name": "MYEP APP",
+      "letters": "EP",
+      "paused": false,
+      "description": "Android companion for MYEP: scan documents into the MYEP inbox."
+    },
+    {
+      "name": "MYSCAN",
+      "letters": "SC",
+      "paused": false,
+      "description": "Desk scanner that sends documents to MYEP."
+    },
+    {
+      "name": "MYYT",
+      "letters": "YT",
+      "paused": false,
+      "description": "Watch and control YouTube on PC, phone and TV."
+    },
+    {
+      "name": "MYAI",
+      "letters": "AI",
+      "paused": false,
+      "description": "Browser extension for Grok, Gemini and ChatGPT."
+    },
+    {
+      "name": "MYCLIP",
+      "letters": "CL",
+      "paused": false,
+      "description": "Clipboard manager with a floating bubble and history."
+    },
+    {
+      "name": "MYBEATS",
+      "letters": "BE",
+      "paused": false,
+      "description": "Offline binaural-beat generator."
+    },
+    {
+      "name": "MYLIGHT",
+      "letters": "LI",
+      "paused": false,
+      "description": "Screen light and LED ticker."
+    },
+    {
+      "name": "MYFAM",
+      "letters": "FA",
+      "paused": false,
+      "description": "Private family heritage archive: members, tree and chronicles."
+    },
+    {
+      "name": "MYJELLY",
+      "letters": "JY",
+      "description": "Simple Jellyfin player for movies and series.",
+      "paused": false
+    }
   ]
 }

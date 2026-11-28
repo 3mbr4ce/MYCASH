@@ -1,17 +1,18 @@
 #!/bin/sh
 # Build the MYCASH Android APK without Gradle (same approach as MYYT): aapt2 + javac + d8 + zipalign + apksigner.
 # Needs JDK 17 and Android SDK platform 34 + build-tools 34.0.0.
-#   ./build.sh [release|debug]
+#   ANDROID_SDK=/path/to/sdk JAVA_HOME=/path/to/jdk-17 ./build.sh [release|debug]
+# (ANDROID_HOME / ANDROID_SDK_ROOT work too; without JAVA_HOME the javac/keytool on PATH are used.)
 # Release signing: KEYSTORE (default ../keys/mycash-release.jks) and KS_PASS (default: contents of ../keys/release.pass).
 # The keystore is created on the first release build and must be reused for every later version (updates install over).
 set -eu
 cd "$(dirname "$0")"
 VARIANT=${1:-release}
-SDK=${ANDROID_SDK:-/workspace/.android-tools/sdk}
+SDK=${ANDROID_SDK:-${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}}
+[ -n "$SDK" ] && [ -d "$SDK/build-tools/34.0.0" ] || { echo "Android SDK not found: set ANDROID_SDK (needs build-tools 34.0.0, platform 34)" >&2; exit 1; }
 BT=$SDK/build-tools/34.0.0
 JAR=$SDK/platforms/android-34/android.jar
-JAVA_HOME=${JAVA_HOME:-$(ls -d /workspace/.android-tools/jdk-17* | head -1)}
-export PATH="$JAVA_HOME/bin:$PATH"
+if [ -n "${JAVA_HOME:-}" ]; then export PATH="$JAVA_HOME/bin:$PATH"; fi
 OUT=build/$VARIANT
 rm -rf "$OUT" && mkdir -p "$OUT/res" "$OUT/classes" "$OUT/assets" "$OUT/gen"
 python3 ../tools/build-web.py "$OUT/assets/index.html"

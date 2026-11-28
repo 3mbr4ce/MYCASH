@@ -142,6 +142,7 @@ t('surplus = income + borrowed cash - costs - subscriptions - payments; shortfal
   s.addItem('sub', 'Streaming', '', true, '2026-11', 1300);
   const b = s.addDebt('Bank', 500000, '2026-11'), m = s.addDebt('Max', 80000, '2026-11');
   s.setPayment(b.id, '2026-11', 40000); s.setPayment(m.id, '2026-11', 10000);
+  C.migrate(s.doc); // 0.0.2: legacy items become recurring entries
   let idx = C.buildIndex(s.doc), sum = C.monthSummary(idx, '2026-11');
   assert.strictEqual(sum.totals.income, 280000);
   assert.strictEqual(sum.totals.costs, 130800);

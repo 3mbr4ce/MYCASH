@@ -2,6 +2,7 @@ package syncnet
 
 import (
 	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 )
@@ -156,5 +157,48 @@ func TestSaveKeepsBackup(t *testing.T) {
 	n2, _ := NewNode(n.Dir, "linux", "0.0.1", "Y", 0)
 	if n2.Info()["deviceId"] != n.Info()["deviceId"] || n2.Info()["name"] != "X" {
 		t.Fatal("identity not persisted")
+	}
+}
+
+func TestPrefsAndReset(t *testing.T) {
+	n, err := NewNode(t.TempDir(), "windows", "0.0.2", "PC", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n.Call("prefs", "[]") != `""` {
+		t.Fatal("prefs should start empty")
+	}
+	if r := n.Call("setPrefs", `["{\"lang\":\"en\"}"]`); r != `{"ok":true}` {
+		t.Fatal(r)
+	}
+	if r := n.Call("setPrefs", `["not json"]`); r == `{"ok":true}` {
+		t.Fatal("invalid prefs accepted")
+	}
+	if n.Prefs() != `{"lang":"en"}` {
+		t.Fatal(n.Prefs())
+	}
+	n.Save(`{"format":"mycash","records":{}}`)
+	n.Save(`{"format":"mycash","schema":2,"records":{}}`)
+	n.SetName("Changed")
+	n.mu.Lock()
+	n.id.Peers = append(n.id.Peers, &Peer{ID: "p1", Name: "Phone"})
+	n.mu.Unlock()
+	old := n.Info()["deviceId"]
+	if r := n.Call("reset", "[]"); r != `{"ok":true}` {
+		t.Fatal(r)
+	}
+	if n.Load() != "" || n.Prefs() != "" || len(n.Peers()) != 0 {
+		t.Fatal("data, prefs or peers survived the reset")
+	}
+	if n.Info()["deviceId"] == old || n.Info()["name"] != "PC" {
+		t.Fatal("identity not renewed", n.Info())
+	}
+	ents, _ := os.ReadDir(n.Dir)
+	if len(ents) != 1 || ents[0].Name() != "sync.json" {
+		t.Fatal("unexpected files after reset", ents)
+	}
+	n2, _ := NewNode(n.Dir, "windows", "0.0.2", "Other", 0)
+	if n2.Info()["deviceId"] != n.Info()["deviceId"] {
+		t.Fatal("new identity not persisted")
 	}
 }

@@ -1,6 +1,8 @@
 // mycash-peer: a headless MYCASH sync node for tests (Linux/Windows). It speaks JSON lines on stdin/stdout:
-//   in:  {"id":1,"m":"pairStart","a":[...]}      out: {"id":1,"r":<result>}
-//   events: {"ev":"change"} / {"ev":"pair"}
+//
+//	in:  {"id":1,"m":"pairStart","a":[...]}      out: {"id":1,"r":<result>}
+//	events: {"ev":"change"} / {"ev":"pair"}
+//
 // The methods are the same as the app's native bridge (see syncnet.Node.Call).
 package main
 
@@ -32,7 +34,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "-dir is required")
 		os.Exit(2)
 	}
-	n, err := syncnet.NewNode(*dir, *kind, "0.0.1", *name, *port)
+	n, err := syncnet.NewNode(*dir, *kind, "0.0.2", *name, *port)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)

@@ -17,7 +17,7 @@ public class JvmPeer {
             if (a[i].equals("-dir")) dir = a[i + 1]; else if (a[i].equals("-name")) name = a[i + 1]; else if (a[i].equals("-port")) port = Integer.parseInt(a[i + 1]);
         }
         final PrintStream out = new PrintStream(System.out, true, "UTF-8");
-        final SyncNode n = new SyncNode(new File(dir), "android", "0.0.1", name, port);
+        final SyncNode n = new SyncNode(new File(dir), "android", "0.0.2", name, port);
         n.setListener(new SyncNode.Listener() {
             public void onChange() { synchronized (out) { out.println("{\"ev\":\"change\"}"); } }
             public void onPair() { synchronized (out) { out.println("{\"ev\":\"pair\"}"); } }

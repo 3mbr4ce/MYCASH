@@ -1,9 +1,9 @@
 #!/bin/sh
 # Builds dist/MYCASH.exe (Windows x64, no cgo) from Linux or Windows (Git Bash). Needs Go and go-winres
-# (go install github.com/tc-hib/go-winres@latest; default path below is the copy on the MYSUITE build box).
+# (go install github.com/tc-hib/go-winres@latest; on PATH or GO_WINRES=/path/to/go-winres).
 set -eu
 cd "$(dirname "$0")"
-WINRES=${GO_WINRES:-/workspace/myyt-tools/gobin/go-winres}
+WINRES=${GO_WINRES:-go-winres}
 python3 ../tools/build-web.py ui/index.html
 (cd winres && "$WINRES" make --in winres.json --out ../rsrc >/dev/null) && ls rsrc_windows_*.syso >/dev/null
 mkdir -p ../dist

@@ -6,9 +6,12 @@ const { spawn } = require('child_process');
 const fs = require('fs'), os = require('os'), path = require('path');
 const C = require('../web/core.js'), S = require('../web/sync.js');
 const ROOT = path.join(__dirname, '..');
-const GO_PEER = process.env.GO_PEER || '/workspace/mycash-tools/mycash-peer';
-const JAVA = process.env.JAVA || '/workspace/.android-tools/jdk-17.0.21+9/bin/java';
-const JCP = process.env.JVMPEER_CP || '/workspace/mycash-tools/jvmpeer';
+// GO_PEER: built desktop/cmd/mycash-peer binary; JAVA: java 17+; JVMPEER_CP: classpath with the compiled
+// android/test/jvmpeer + android/src/.../net classes. See README ("Tests").
+const GO_PEER = process.env.GO_PEER || 'mycash-peer';
+const JAVA = process.env.JAVA || 'java';
+const JCP = process.env.JVMPEER_CP || '';
+if (!JCP) { console.error('set JVMPEER_CP (and GO_PEER, JAVA) - see README'); process.exit(2); }
 
 class Device {
   constructor(kind, name, port) {
@@ -72,14 +75,17 @@ const loop = qr => { const p = qr.split(';'); p[1] = '127.0.0.1'; return p.join(
     A.store.addItem('income', 'Salary', '', true, '2026-11', 250000);
     await A.save();
     const max = B.store.addDebt('Max', 80000, '2026-11');
-    B.store.addItem('cost', 'Rent', 'Rent', true, '2026-11', 90000);
+    // mixed versions: A writes a v0.0.1 legacy item, B a v0.0.2 recurring entry
+    B.store.addEntry({ kind: 'cost', name: 'Rent', amount: 90000, cat: 'Rent', sched: { cyc: 'monthly', start: '2026-11-01', day: 1 }, end: { type: 'none' } });
     await B.save();
     let r = await B.sync(aId);
     check('first sync ok (received + sent)', r.ok && r.received && r.sent, r);
     await sleep(300);
-    const ia = C.buildIndex(A.store.doc), ib = C.buildIndex(B.store.doc);
-    check('host got the client data', !!ia.debtById[max.id] && ia.items.length === 2, { debts: ia.debts.length, items: ia.items.length });
-    check('client got the host data', !!ib.debtById[bank.id] && ib.items.length === 2);
+    const mig = d => { const c = JSON.parse(JSON.stringify(d)); C.migrate(c); return C.buildIndex(c); };
+    const ia = mig(A.store.doc), ib = mig(B.store.doc);
+    check('host got the client data', !!ia.debtById[max.id] && ia.entries.length === 2, { debts: ia.debts.length, entries: ia.entries.length });
+    check('client got the host data (legacy item migrated)', !!ib.debtById[bank.id] && ib.entries.length === 2);
+    check('both migrate to the same entry ids', ia.entries.map(e => e.id).sort().join() === ib.entries.map(e => e.id).sort().join());
     check('surplus identical on both', C.monthSummary(ia, '2026-11').surplus === C.monthSummary(ib, '2026-11').surplus && C.monthSummary(ia, '2026-11').surplus === 250000 - 90000 - 25000);
     check('host UI was told to reload', A.events.includes('change'));
 
@@ -113,6 +119,14 @@ const loop = qr => { const p = qr.split(';'); p[1] = '127.0.0.1'; return p.join(
     await A.call('removePeer', [bId]);
     r = await B.call('pull', [aId]);
     check('removed device can no longer pull', !r.ok && r.error === 'not paired', r);
+
+    // 0.0.2: device-local prefs and "reset all data"
+    await B.call('setPrefs', [JSON.stringify({ lang: 'en', pdfOrientation: 'landscape' })]);
+    const pf = JSON.parse((await B.call('prefs')) || '{}');
+    check('prefs round trip', pf && pf.lang === 'en' && pf.pdfOrientation === 'landscape', pf);
+    const rs = await B.call('reset');
+    const after = await B.call('info'), ld = await B.call('load'), pr2 = await B.call('peers'), pf2 = await B.call('prefs');
+    check('reset wipes data, prefs, pairings and makes a new device id', rs.ok && after.deviceId !== bId && (!ld || Object.keys(C.parseDoc(ld).records).length === 0) && pr2.length === 0 && !(pf2 && pf2.lang), { rs, after, ld: (ld || '').slice(0, 80), pr2, pf2 });
   } catch (e) { fail++; console.log('FAIL exception ' + e.stack); }
   A.stop(); B.stop();
   console.log(`\n${pass} passed, ${fail} failed`);

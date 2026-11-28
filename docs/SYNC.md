@@ -1,4 +1,4 @@
-# MYCASH LAN sync (v0.0.1)
+# MYCASH LAN sync and data model (v0.0.2)
 
 Devices sync directly over the local network. No server, no internet, no account.
 Both apps must be open (Android: app in foreground; Windows: window open).
@@ -34,7 +34,42 @@ Both apps must be open (Android: app in foreground; Windows: window open).
   and then the later edit wins.
 - Clocks: `ts` is the device clock in ms. A device with a badly wrong clock can win/lose wrongly.
 
-## Limits (v0.0.1)
+## Data model (schema 2, since v0.0.2)
+- New record type `entry` (income, living cost or subscription with a schedule):
+  `{type:'entry', kind:'income'|'cost'|'sub', name, amount (cents per charge), cat, method, note,
+  sched:{cyc:'monthly'|'months'|'yearly'|'custom'|'once', every, unit:'m'|'w'|'d', start:'YYYY-MM-DD', day:1-31, last:bool},
+  end:{type:'none'|'count'|'months'|'date', count, months, date}, src?}`.
+- Changing an entry "from month X on" ends the old entry the day before and creates a new one (history stays).
+- The wire protocol is unchanged; the native layers treat the document as opaque JSON.
+
+## Migration from v0.0.1 (decision)
+- v0.0.1 stored `item` records (income/cost/sub, recurring flag, cycle, start month) plus per-month `val`
+  records (amount from that month on, or a stop marker). Months was the place to enter them.
+- On load and after every sync, `C.migrate()` derives `entry` records from them. The legacy records are **never
+  changed or deleted**, so nothing is lost and a v0.0.1 device keeps working with them.
+- Each amount segment becomes one entry, id `mig|<itemId>|<segment start month>`, device `mig`,
+  `ts` = newest ts of the legacy records involved. Two devices migrating independently therefore create
+  byte-identical records (no duplicates after sync); a later user edit of such an entry wins by normal LWW.
+  A stop marker ends the segment; the cycle (every N months) keeps its alignment; migrated entries charge on day 1.
+  Non-recurring items become one-off entries (`cyc:'once'`).
+- A marker record `migmark|<itemId>` remembers the legacy state. If a v0.0.1 device later edits a legacy item,
+  its entries are derived again (this overrides edits made to those migrated entries on v0.0.2);
+  if the item is deleted there, its entries are deleted too.
+- "Months" is view-only from v0.0.2 on (only debt payments are entered there); new income/costs/subscriptions go to "Recurring".
+
+## Mixed versions
+- v0.0.1 and v0.0.2 still pair and sync. v0.0.1 ignores the new record types but stores and forwards them.
+- A v0.0.1 device does not show entries created on v0.0.2. Update all devices to v0.0.2 soon.
+- `tests/lan-e2e.js` syncs a legacy item from one node with an entry from the other and checks both sides
+  migrate to the same records.
+
+## Device-local settings
+- `prefs.json` (language, PDF orientation) is not synced.
+- "Reset all data" deletes data, pairings, settings and a new device id is created; the WebView cache/storage
+  (Android) or the WebView2 profile (Windows, removed on the automatic restart) is cleared too.
+  Other paired devices keep their own copy.
+
+## Limits (v0.0.2)
 - No automatic discovery; the address comes from the QR or from the last request.
 - Windows may ask to allow MYCASH in the firewall (the installer can add a private-network rule for TCP 47870).
 - Sync only while both apps are open.

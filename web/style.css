@@ -145,7 +145,7 @@ table.t tr.click { cursor: pointer; } table.t tr.click:hover td { background: va
 .pairtext { font-family: ui-monospace, Consolas, monospace; font-size: 11px; word-break: break-all; background: var(--ms-bg); padding: 8px; border-radius: 6px; color: var(--ms-muted); user-select: all; -webkit-user-select: all; }
 .applist .row { gap: 14px; }
 .applist svg.appicon { width: 40px; height: 40px; flex: none; }
-#toast { position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%); background: #2b2d31; color: var(--ms-text); padding: 10px 16px; border-radius: 8px; z-index: 200; max-width: 90%; box-shadow: 0 6px 20px rgba(0,0,0,.4); border-left: 4px solid var(--ms-accent); }
+#toast { pointer-events: none; position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%); background: #2b2d31; color: var(--ms-text); padding: 10px 16px; border-radius: 8px; z-index: 200; max-width: 90%; box-shadow: 0 6px 20px rgba(0,0,0,.4); border-left: 4px solid var(--ms-accent); }
 #toast.bad { border-left-color: var(--ms-danger); }
 .empty { text-align: center; padding: 18px 8px; color: var(--ms-muted); }
 .empty svg.i { width: 32px; height: 32px; display: block; margin: 0 auto 8px; color: var(--ms-border); }
@@ -154,3 +154,59 @@ table.t tr.click { cursor: pointer; } table.t tr.click:hover td { background: va
 #splash { position: fixed; inset: 0; background: var(--ms-bg); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px; z-index: 300; transition: opacity .2s; }
 #splash svg.appicon { width: 96px; height: 96px; }
 .row .name .sub svg.i.tiny { width: 12px; height: 12px; vertical-align: -2px; }
+
+/* 0.0.2 */
+.cog { background: none; border: 0; color: var(--ms-muted); width: 36px; height: 36px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; }
+.cog:hover { background: var(--surface2); color: var(--ms-text); }
+.cog svg.i { width: 20px; height: 20px; }
+.footer .cog { margin-right: -8px; }
+.tagrow { align-items: center; padding: 0 8px 2px; }
+.tagrow .grow { flex: 1; display: flex; }
+.tagrow .grow.right { justify-content: flex-end; }
+.tagrow .cog { width: 34px; height: 30px; }
+.bottomnav button { font-size: 10.5px; min-width: 0; }
+.bottomnav button span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 2px; }
+.bottomnav button svg.i { width: 21px; height: 21px; }
+.desktop .tabs { margin-left: 8px; gap: 2px; }
+.desktop .tab { padding: 8px 11px; }
+.quick { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.qbtn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 12px 4px; min-height: 72px; border-radius: var(--ms-radius); border: 1px solid var(--ms-border); background: var(--ms-bg); color: var(--ms-text); cursor: pointer; font-size: 12.5px; font-weight: 600; text-align: center; }
+.qbtn svg.i { width: 22px; height: 22px; color: var(--ms-accent); }
+.qbtn:hover { border-color: var(--ms-accent); }
+.datebadge { flex: none; min-width: 52px; text-align: center; font-size: 12px; font-weight: 700; padding: 4px 6px; border-radius: 6px; background: var(--surface2); color: var(--ms-text); font-variant-numeric: tabular-nums; }
+.hint { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; margin: 0 0 12px; border-radius: var(--ms-radius); background: rgba(88,101,242,.10); border: 1px solid rgba(88,101,242,.30); color: var(--ms-text); font-size: 13px; line-height: 1.4; }
+.hint svg.i { color: var(--ms-accent); margin-top: 1px; }
+.linkbtn { background: none; border: 0; padding: 0; color: var(--ms-dot); font-weight: 600; cursor: pointer; text-decoration: underline; font-size: inherit; }
+.amtcol { display: flex; flex-direction: column; align-items: flex-end; flex: none; }
+.amtcol .sub { font-size: 11.5px; color: var(--ms-muted); margin-top: 2px; }
+.row.dim { opacity: .55; }
+.row .name .chip { vertical-align: 1px; }
+#modal .dlg.wide { max-width: 560px; }
+.fs { border: 1px solid var(--ms-border); border-radius: var(--ms-radius); padding: 12px; margin-top: 14px; background: rgba(0,0,0,.12); }
+.fsh { display: flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--ms-muted); margin-bottom: 10px; }
+.fs.danger-zone { border-color: rgba(218,55,60,.45); }
+.fs.danger-zone .fsh { color: var(--ms-danger); }
+.frow { display: flex; gap: 10px; flex-wrap: wrap; }
+.frow > div { flex: 1 1 150px; min-width: 0; }
+input[type=date].txt, input[type=number].txt { color-scheme: dark; }
+.btn.dangerfill { background: var(--ms-danger); border-color: var(--ms-danger); color: #fff; }
+ul.list { margin: 8px 0 10px; padding-left: 20px; line-height: 1.6; }
+.dlg h3 svg.i { flex: none; }
+.mobile .quick { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.mobile .qbtn { font-size: 11px; min-height: 64px; padding: 10px 2px; }
+.addrow .btn { flex: 1 1 auto; }
+#modal .dlg.settings { max-width: 640px; }
+.setwrap { display: flex; gap: 16px; margin-top: 12px; min-height: 300px; }
+.setnav { display: flex; flex-direction: column; gap: 2px; width: 160px; flex: none; border-right: 1px solid var(--ms-border); padding-right: 10px; }
+.setnav button { display: flex; align-items: center; gap: 10px; border: 0; background: none; color: var(--ms-muted); padding: 9px 10px; border-radius: 6px; cursor: pointer; font-weight: 600; text-align: left; }
+.setnav button:hover { background: var(--surface2); color: var(--ms-text); }
+.setnav button.on { background: var(--surface2); color: var(--ms-text); box-shadow: inset 2px 0 0 var(--ms-accent); }
+.setnav button.pin { margin-top: auto; }
+.setbody { flex: 1; min-width: 0; }
+.about { display: flex; align-items: center; gap: 14px; }
+.about svg.appicon { width: 56px; height: 56px; flex: none; }
+.mobile .setwrap { flex-direction: column; min-height: 0; gap: 12px; }
+.mobile .setnav { flex-direction: row; width: auto; border-right: 0; border-bottom: 1px solid var(--ms-border); padding: 0 0 8px; overflow-x: auto; }
+.mobile .setnav button { flex: 1; flex-direction: column; gap: 4px; font-size: 12px; padding: 8px 4px; }
+.mobile .setnav button.on { box-shadow: inset 0 -2px 0 var(--ms-accent); }
+.mobile .setnav button.pin { margin-top: 0; }

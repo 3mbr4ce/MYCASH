@@ -6,13 +6,17 @@ package main
 
 import (
 	_ "embed"
+	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"log"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
+	"unicode/utf16"
 	"unsafe"
 
 	"mycash/syncnet"
@@ -27,7 +31,7 @@ var indexHTML string
 
 const (
 	appName    = "MYCASH"
-	appVersion = "0.0.1"
+	appVersion = "0.0.2"
 )
 
 func init() { runtime.LockOSThread() } // all Win32 / WebView2 calls happen on the window's thread
@@ -49,6 +53,10 @@ var (
 	procFindWindowW     = user32.NewProc("FindWindowW")
 	procSetForeground   = user32.NewProc("SetForegroundWindow")
 	procIsIconic        = user32.NewProc("IsIconic")
+	comdlg32            = windows.NewLazySystemDLL("comdlg32.dll")
+	procGetSaveFileName = comdlg32.NewProc("GetSaveFileNameW")
+	shell32             = windows.NewLazySystemDLL("shell32.dll")
+	procShellExecuteW   = shell32.NewProc("ShellExecuteW")
 	dwmapi              = windows.NewLazySystemDLL("dwmapi.dll")
 	procDwmSetWindowAtt = dwmapi.NewProc("DwmSetWindowAttribute")
 )
@@ -66,6 +74,62 @@ func messageBox(text string) {
 	c, _ := windows.UTF16PtrFromString(appName)
 	procMessageBoxW.Call(0, uintptr(unsafe.Pointer(t)), uintptr(unsafe.Pointer(c)), 0x10|0x40000)
 }
+
+// OPENFILENAMEW (commdlg.h)
+type openFileName struct {
+	lStructSize       uint32
+	hwndOwner         uintptr
+	hInstance         uintptr
+	lpstrFilter       *uint16
+	lpstrCustomFilter *uint16
+	nMaxCustFilter    uint32
+	nFilterIndex      uint32
+	lpstrFile         *uint16
+	nMaxFile          uint32
+	lpstrFileTitle    *uint16
+	nMaxFileTitle     uint32
+	lpstrInitialDir   *uint16
+	lpstrTitle        *uint16
+	Flags             uint32
+	nFileOffset       uint16
+	nFileExtension    uint16
+	lpstrDefExt       *uint16
+	lCustData         uintptr
+	lpfnHook          uintptr
+	lpTemplateName    *uint16
+	pvReserved        uintptr
+	dwReserved        uint32
+	FlagsEx           uint32
+}
+
+func utf16z(s string) []uint16 { return append(utf16.Encode([]rune(s)), 0) }
+
+// saveFileDialog shows the Windows "Save as" dialog for a PDF; returns "" when cancelled. Runs on the UI thread.
+func saveFileDialog(owner uintptr, name string) string {
+	buf := make([]uint16, 2048)
+	copy(buf, utf16.Encode([]rune(name)))
+	filter := utf16z("PDF (*.pdf)\x00*.pdf\x00")
+	ext := utf16z("pdf")
+	title := utf16z("MYCASH – PDF")
+	var initial []uint16
+	if home := os.Getenv("USERPROFILE"); home != "" {
+		if st, err := os.Stat(filepath.Join(home, "Downloads")); err == nil && st.IsDir() {
+			initial = utf16z(filepath.Join(home, "Downloads"))
+		}
+	}
+	ofn := openFileName{hwndOwner: owner, lpstrFilter: &filter[0], nFilterIndex: 1, lpstrFile: &buf[0], nMaxFile: uint32(len(buf)),
+		lpstrDefExt: &ext[0], lpstrTitle: &title[0], Flags: 0x2 | 0x8 | 0x800 | 0x80000} // OVERWRITEPROMPT|NOCHANGEDIR|PATHMUSTEXIST|EXPLORER
+	ofn.lStructSize = uint32(unsafe.Sizeof(ofn))
+	if initial != nil {
+		ofn.lpstrInitialDir = &initial[0]
+	}
+	if r, _, _ := procGetSaveFileName.Call(uintptr(unsafe.Pointer(&ofn))); r == 0 {
+		return ""
+	}
+	return windows.UTF16ToString(buf)
+}
+
+func jsonResult(v map[string]interface{}) string { b, _ := json.Marshal(v); return string(b) }
 
 func systemScale() float64 {
 	if procGetDpiForSystem.Find() == nil {
@@ -139,7 +203,13 @@ func main() {
 
 	// single instance: bring the running window to the front instead
 	mxName, _ := windows.UTF16PtrFromString(`Local\MYCASH.single-instance`)
-	mxh, _, mxErr := windows.NewLazySystemDLL("kernel32.dll").NewProc("CreateMutexW").Call(0, 0, uintptr(unsafe.Pointer(mxName)))
+	createMutex := windows.NewLazySystemDLL("kernel32.dll").NewProc("CreateMutexW")
+	mxh, _, mxErr := createMutex.Call(0, 0, uintptr(unsafe.Pointer(mxName)))
+	for i := 0; i < 60 && hasArg("--after-reset") && mxh != 0 && mxErr == windows.ERROR_ALREADY_EXISTS; i++ {
+		windows.CloseHandle(windows.Handle(mxh)) // the old window is still closing after "Reset all data"
+		time.Sleep(100 * time.Millisecond)
+		mxh, _, mxErr = createMutex.Call(0, 0, uintptr(unsafe.Pointer(mxName)))
+	}
 	if mxh != 0 && mxErr == windows.ERROR_ALREADY_EXISTS {
 		t, _ := windows.UTF16PtrFromString("MYCASH")
 		if h, _, _ := procFindWindowW.Call(0, uintptr(unsafe.Pointer(t))); h != 0 {
@@ -149,6 +219,24 @@ func main() {
 			procSetForeground.Call(h)
 		}
 		return
+	}
+
+	// "Reset all data" asked to wipe the WebView2 profile (cache, storage); it can only be deleted while no window uses it
+	resetMark := filepath.Join(base, "reset-webview2")
+	if _, err := os.Stat(resetMark); err == nil {
+		var err error
+		for i := 0; i < 20; i++ { // WebView2 helper processes of the old window may still hold files for a moment
+			if err = os.RemoveAll(filepath.Join(base, "WebView2")); err == nil {
+				break
+			}
+			time.Sleep(250 * time.Millisecond)
+		}
+		if err != nil {
+			log.Printf("reset: WebView2 folder: %v", err)
+		} else {
+			_ = os.Remove(resetMark)
+			log.Printf("reset: WebView2 data deleted")
+		}
 	}
 
 	host, _ := os.Hostname()
@@ -221,14 +309,77 @@ func main() {
 
 	// mcCall(id, method, argsJSON): runs off the UI thread, answers through window.MC_done(id, result)
 	_ = w.Bind("mcCall", func(id int64, method, args string) {
-		if method == "exit" {
+		done := func(res string) { eval(fmt.Sprintf("window.MC_done && window.MC_done(%d, %s)", id, res)) }
+		var a []string
+		_ = json.Unmarshal([]byte(args), &a)
+		arg := func(i int) string {
+			if i < len(a) {
+				return a[i]
+			}
+			return ""
+		}
+		switch method {
+		case "exit":
 			w.Dispatch(func() { webview2.ForceClose(w) })
 			return
+		case "reset":
+			go func() {
+				res := node.Call("reset", "[]")
+				if strings.Contains(res, `"ok":true`) {
+					_ = os.WriteFile(resetMark, []byte("1"), 0o600)
+				}
+				done(res)
+				if !strings.Contains(res, `"ok":true`) {
+					return
+				}
+				time.Sleep(900 * time.Millisecond)
+				if exe, err := os.Executable(); err == nil {
+					if err := exec.Command(exe, "--after-reset").Start(); err != nil {
+						log.Printf("reset: restart failed: %v", err)
+					}
+				}
+				w.Dispatch(func() { webview2.ForceClose(w) })
+			}()
+			return
+		case "savePdf":
+			name, data := arg(0), arg(1)
+			pdf, err := base64.StdEncoding.DecodeString(data)
+			if err != nil || len(pdf) < 5 || string(pdf[:5]) != "%PDF-" {
+				done(jsonResult(map[string]interface{}{"ok": false, "error": "bad PDF data"}))
+				return
+			}
+			w.Dispatch(func() {
+				path := saveFileDialog(hwnd, name)
+				go func() {
+					if path == "" {
+						done(`{"cancel":true}`)
+						return
+					}
+					if err := os.WriteFile(path, pdf, 0o644); err != nil {
+						done(jsonResult(map[string]interface{}{"ok": false, "error": err.Error()}))
+						return
+					}
+					done(jsonResult(map[string]interface{}{"ok": true, "path": path, "name": filepath.Base(path)}))
+				}()
+			})
+			return
+		case "pdfAction":
+			op, path := arg(0), arg(1)
+			if _, err := os.Stat(path); err != nil || !strings.EqualFold(filepath.Ext(path), ".pdf") {
+				done(`{"ok":false,"error":"file not found"}`)
+				return
+			}
+			if op == "folder" {
+				_ = exec.Command("explorer.exe", "/select,"+path).Start()
+			} else {
+				verb, _ := windows.UTF16PtrFromString("open")
+				file, _ := windows.UTF16PtrFromString(path)
+				procShellExecuteW.Call(hwnd, uintptr(unsafe.Pointer(verb)), uintptr(unsafe.Pointer(file)), 0, 0, 1)
+			}
+			done(`{"ok":true}`)
+			return
 		}
-		go func() {
-			res := node.Call(method, args)
-			eval(fmt.Sprintf("window.MC_done && window.MC_done(%d, %s)", id, res))
-		}()
+		go func() { done(node.Call(method, args)) }()
 	})
 	_ = w.Bind("mcWin", func(op string, arg int) {
 		switch op {

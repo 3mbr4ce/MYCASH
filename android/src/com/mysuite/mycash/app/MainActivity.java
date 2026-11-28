@@ -2,7 +2,12 @@ package com.mysuite.mycash.app;
 
 import android.Manifest;
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.net.Uri;
+import android.util.Base64;
+import android.webkit.CookieManager;
+import android.webkit.WebStorage;
 import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Bundle;
@@ -21,17 +26,19 @@ import com.mysuite.mycash.net.Json;
 import com.mysuite.mycash.net.SyncNode;
 
 import java.io.File;
+import java.io.OutputStream;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /** MYCASH for Android: the shared web UI (assets/index.html) in a WebView plus the native LAN sync node. */
 public class MainActivity extends Activity {
     static final String TAG = "MYCASH";
-    static final int REQ_SCAN = 1, REQ_CAM = 2;
+    static final int REQ_SCAN = 1, REQ_CAM = 2, REQ_PDF = 3;
     WebView web;
     SyncNode node;
     final ExecutorService pool = Executors.newCachedThreadPool();
     int scanId = 0;
+    int pdfId = 0; byte[] pdfBytes; String pdfName;
     boolean resumedOnce = false;
 
     @Override protected void onCreate(Bundle b) {
@@ -99,6 +106,9 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void call(final int id, final String method, final String args) {
             if ("scan".equals(method)) { runOnUiThread(new Runnable() { public void run() { startScan(id); } }); return; }
             if ("exit".equals(method)) { runOnUiThread(new Runnable() { public void run() { finish(); } }); done(id, "{\"ok\":true}"); return; }
+            if ("savePdf".equals(method)) { savePdf(id, args); return; }
+            if ("pdfAction".equals(method)) { pdfAction(id, args); return; }
+            if ("reset".equals(method)) { resetAll(id); return; }
             pool.execute(new Runnable() { public void run() {
                 String r;
                 try { r = node == null ? "{\"ok\":false,\"error\":\"storage unavailable\"}" : node.call(method, args); }
@@ -106,6 +116,90 @@ public class MainActivity extends Activity {
                 done(id, r);
             }});
         }
+    }
+
+    // ---------- PDF export: the system "save as" dialog (Storage Access Framework), then share/open ----------
+    void savePdf(final int id, String args) {
+        final String name, b64;
+        try {
+            java.util.List<?> a = (java.util.List<?>) Json.parse(args);
+            name = String.valueOf(a.get(0)); b64 = String.valueOf(a.get(1));
+        } catch (RuntimeException e) { done(id, "{\"ok\":false,\"error\":\"bad arguments\"}"); return; }
+        runOnUiThread(new Runnable() { public void run() {
+            if (pdfId != 0) done(pdfId, "{\"cancel\":true}");
+            try { pdfBytes = Base64.decode(b64, Base64.DEFAULT); } catch (IllegalArgumentException e) { done(id, "{\"ok\":false,\"error\":\"bad PDF data\"}"); return; }
+            pdfId = id; pdfName = name;
+            Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            i.setType("application/pdf");
+            i.putExtra(Intent.EXTRA_TITLE, name);
+            try { startActivityForResult(i, REQ_PDF); }
+            catch (ActivityNotFoundException e) { pdfId = 0; pdfBytes = null; done(id, "{\"ok\":false,\"error\":\"no file manager found\"}"); }
+        }});
+    }
+
+    void finishPdf(int code, Intent data) {
+        final int id = pdfId; final byte[] bytes = pdfBytes; final String name = pdfName;
+        pdfId = 0; pdfBytes = null;
+        if (id == 0) return;
+        final Uri uri = data == null ? null : data.getData();
+        if (code != RESULT_OK || uri == null || bytes == null) { done(id, "{\"cancel\":true}"); return; }
+        pool.execute(new Runnable() { public void run() {
+            try {
+                OutputStream out = getContentResolver().openOutputStream(uri, "w");
+                if (out == null) throw new java.io.IOException("cannot write the file");
+                try { out.write(bytes); } finally { out.close(); }
+                done(id, "{\"ok\":true,\"uri\":" + Json.quote(uri.toString()) + ",\"name\":" + Json.quote(name) + "}");
+            } catch (Exception e) {
+                Log.e(TAG, "pdf", e);
+                done(id, "{\"ok\":false,\"error\":" + Json.quote(String.valueOf(e.getMessage())) + "}");
+            }
+        }});
+    }
+
+    void pdfAction(final int id, String args) {
+        final String op, u;
+        try { java.util.List<?> a = (java.util.List<?>) Json.parse(args); op = String.valueOf(a.get(0)); u = String.valueOf(a.get(1)); }
+        catch (RuntimeException e) { done(id, "{\"ok\":false,\"error\":\"bad arguments\"}"); return; }
+        runOnUiThread(new Runnable() { public void run() {
+            Uri uri = Uri.parse(u);
+            Intent i;
+            if ("share".equals(op)) {
+                i = new Intent(Intent.ACTION_SEND); i.setType("application/pdf"); i.putExtra(Intent.EXTRA_STREAM, uri);
+                i = Intent.createChooser(i, null);
+            } else { i = new Intent(Intent.ACTION_VIEW); i.setDataAndType(uri, "application/pdf"); }
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            try { startActivity(i); done(id, "{\"ok\":true}"); }
+            catch (ActivityNotFoundException e) { done(id, "{\"ok\":false,\"error\":\"No app found that can open PDF files\"}"); }
+        }});
+    }
+
+    // ---------- reset all data: files, pairings, identity, WebView storage and caches, then restart ----------
+    void resetAll(final int id) {
+        pool.execute(new Runnable() { public void run() {
+            String r;
+            try { r = node == null ? "{\"ok\":false,\"error\":\"storage unavailable\"}" : node.call("reset", "[]"); }
+            catch (Exception e) { r = "{\"ok\":false,\"error\":" + Json.quote(String.valueOf(e.getMessage())) + "}"; }
+            deleteChildren(getCacheDir());
+            if (Build.VERSION.SDK_INT >= 24) deleteChildren(getCodeCacheDir());
+            final String res = r;
+            runOnUiThread(new Runnable() { public void run() {
+                try {
+                    WebStorage.getInstance().deleteAllData();
+                    CookieManager.getInstance().removeAllCookies(null);
+                    CookieManager.getInstance().flush();
+                    if (web != null) { web.clearCache(true); web.clearHistory(); web.clearFormData(); }
+                } catch (Exception e) { Log.w(TAG, "webview reset", e); }
+                done(id, res);
+                if (res.contains("\"ok\":true")) web.postDelayed(new Runnable() { public void run() { recreate(); } }, 900);
+            }});
+        }});
+    }
+
+    static void deleteChildren(File dir) {
+        File[] l = dir == null ? null : dir.listFiles();
+        if (l == null) return;
+        for (File f : l) { if (f.isDirectory()) deleteChildren(f); f.delete(); }
     }
 
     void startScan(int id) {
@@ -125,6 +219,7 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onActivityResult(int req, int code, Intent data) {
+        if (req == REQ_PDF) { finishPdf(code, data); return; }
         if (req != REQ_SCAN) return;
         String t = data == null ? null : data.getStringExtra("link");
         finishScan(code == RESULT_OK && t != null ? "{\"text\":" + Json.quote(t) + "}" : "{\"cancel\":true}");

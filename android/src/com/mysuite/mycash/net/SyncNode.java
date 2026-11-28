@@ -67,8 +67,10 @@ public final class SyncNode {
     // pairing (joining side)
     String jPid, jSecret, jAddr, jHostId;
 
+    final String defaultName;
+
     public SyncNode(File dir, String kind, String version, String defaultName, int port) throws IOException {
-        this.dir = dir; this.kind = kind; this.version = version; this.port = port;
+        this.dir = dir; this.kind = kind; this.version = version; this.port = port; this.defaultName = defaultName;
         if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("cannot create " + dir);
         etag = randHex(8);
         File f = new File(dir, "sync.json");
@@ -112,6 +114,33 @@ public final class SyncNode {
     }
 
     File dataFile() { return new File(dir, "data.json"); }
+
+    /** Device-local UI settings (language, PDF orientation); never synced. */
+    public synchronized String prefs() {
+        try { return read(new File(dir, "prefs.json")); } catch (IOException e) { return ""; }
+    }
+    public synchronized Object setPrefs(String json) {
+        if (!Json.valid(json)) return res(false, "invalid settings");
+        try { atomicWrite(new File(dir, "prefs.json"), json); return res(true, null); } catch (IOException e) { return res(false, e.getMessage()); }
+    }
+
+    static void deleteTree(File f) {
+        File[] l = f.listFiles();
+        if (l != null) for (File c : l) deleteTree(c);
+        f.delete();
+    }
+    /** Deletes all data, settings, pairings and this device's sync identity, then starts over with a new identity. */
+    public synchronized Object reset() {
+        pairCancel();
+        jPid = null; jSecret = null; jAddr = null; jHostId = null;
+        File[] l = dir.listFiles();
+        if (l != null) for (File c : l) deleteTree(c);
+        if (!dir.isDirectory() && !dir.mkdirs()) return res(false, "cannot recreate the data folder");
+        peers.clear();
+        deviceId = randHex(8); name = defaultName; etag = randHex(8);
+        saveIdentity();
+        return res(true, null);
+    }
 
     public synchronized String load() {
         try { return read(dataFile()); } catch (IOException e) {
@@ -551,6 +580,9 @@ public final class SyncNode {
             case "push": out = push(a0, a1, a2); break;
             case "synced": synced(a0); out = res(true, null); break;
             case "qr": out = qrMatrix(a0); break;
+            case "prefs": out = prefs(); break;
+            case "setPrefs": out = setPrefs(a0); break;
+            case "reset": out = reset(); break;
             default: out = res(false, "unknown call " + method);
         }
         return Json.write(out);

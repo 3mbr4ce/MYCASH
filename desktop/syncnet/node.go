@@ -56,12 +56,13 @@ type joinState struct {
 
 // Node is one device: its data file, its identity/peers and the sync server.
 type Node struct {
-	Dir      string
-	Kind     string // "windows", "android", "linux"
-	Version  string
-	Port     int
-	OnChange func() // the document was replaced by a peer
-	OnPair   func() // pairing state changed
+	Dir         string
+	Kind        string // "windows", "android", "linux"
+	Version     string
+	Port        int
+	DefaultName string
+	OnChange    func() // the document was replaced by a peer
+	OnPair      func() // pairing state changed
 
 	mu      sync.Mutex
 	id      identity
@@ -76,7 +77,7 @@ func NewNode(dir, kind, version, defaultName string, port int) (*Node, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	n := &Node{Dir: dir, Kind: kind, Version: version, Port: port, etag: randHex(8)}
+	n := &Node{Dir: dir, Kind: kind, Version: version, Port: port, DefaultName: defaultName, etag: randHex(8)}
 	if b, err := os.ReadFile(filepath.Join(dir, "sync.json")); err == nil {
 		_ = json.Unmarshal(b, &n.id)
 	}
@@ -155,6 +156,51 @@ func (n *Node) saveLocked(doc string) (string, error) {
 	}
 	n.etag = randHex(8)
 	return n.etag, nil
+}
+
+// Prefs returns the device-local UI settings (JSON text, "" when none). They are never synced.
+func (n *Node) Prefs() string {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	b, err := os.ReadFile(filepath.Join(n.Dir, "prefs.json"))
+	if err != nil {
+		return ""
+	}
+	return string(b)
+}
+
+// SetPrefs stores the device-local UI settings.
+func (n *Node) SetPrefs(js string) error {
+	if !json.Valid([]byte(js)) {
+		return errors.New("invalid settings")
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return atomicWrite(filepath.Join(n.Dir, "prefs.json"), []byte(js))
+}
+
+// Reset deletes all data, settings, pairings and this device's sync identity (everything in Dir) and starts over
+// with a new identity. The listener keeps running.
+func (n *Node) Reset() error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.sess, n.join = nil, nil
+	ents, err := os.ReadDir(n.Dir)
+	if err != nil {
+		return err
+	}
+	var firstErr error
+	for _, e := range ents {
+		if err := os.RemoveAll(filepath.Join(n.Dir, e.Name())); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	n.id = identity{DeviceID: randHex(8), Name: n.DefaultName}
+	n.etag = randHex(8)
+	if err := n.saveIdentity(); err != nil && firstErr == nil {
+		firstErr = err
+	}
+	return firstErr
 }
 
 // ---- server -------------------------------------------------------------
@@ -750,6 +796,14 @@ func (n *Node) Call(method string, argsJSON string) string {
 		out = map[string]interface{}{"ok": true}
 	case "qr":
 		out = QRMatrix(str(0))
+	case "prefs":
+		out = n.Prefs()
+	case "setPrefs":
+		err := n.SetPrefs(str(0))
+		out = result(err == nil, err, nil)
+	case "reset":
+		err := n.Reset()
+		out = result(err == nil, err, nil)
 	default:
 		log.Printf("unknown call %q", method)
 		out = map[string]interface{}{"ok": false, "error": "unknown call " + method}

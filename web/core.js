@@ -116,10 +116,12 @@
   //   borrow {debtId, month, amount, note, cash (adds to the month's money)}
   //   pay    id "pay|<debtId>|<month>"  {debtId, month, amount}
   //   item   {kind: income|cost|sub, name, cat, recurring, cycle (months: 1/3/6/12), startMonth}
-  //   val    id "val|<itemId>|<month>"  {itemId, month, amount, stop}
+  //   val    id "val|<itemId>|<month>"  {itemId, month, amount, stop}          (item/val: v0.0.1, read only since 0.0.2)
+  //   entry  {kind, name, amount, cat, method, note, sched, end, src?}         (0.0.2: recurring income/costs/subscriptions)
+  //   migmark id "migmark|<itemId>" {itemId, srcTs}                            (0.0.2: item already migrated up to srcTs)
   var COST_CATEGORIES = ['Rent', 'Utilities', 'Food', 'Transport', 'Insurance', 'Phone & internet', 'Health', 'Household', 'Leisure', 'Other'];
 
-  function emptyDoc() { return { format: 'mycash', schema: 1, records: {} }; }
+  function emptyDoc() { return { format: 'mycash', schema: 2, records: {} }; }
 
   function parseDoc(text) {
     if (!text) return emptyDoc();
@@ -205,23 +207,306 @@
     var r = this.doc.records;
     for (var k in r) if (!r[k].del && r[k].type === 'val' && r[k].itemId === itemId && r[k].month > month) this.remove(k);
   };
+  // ----- recurring entries (0.0.2) -----
+  Store.prototype.addEntry = function (fields) { return this.put(makeEntry(fields)); };
+  Store.prototype.updateEntry = function (id, fields) {
+    var cur = this.get(id); if (!cur) return null;
+    var f = {}, k; for (k in cur) f[k] = cur[k]; for (k in fields) f[k] = fields[k];
+    var rec = makeEntry(f); rec.id = id; if (cur.src) rec.src = cur.src;
+    return this.put(rec);
+  };
+  /** Changes an entry from a month on: the old entry ends before that month, a new one carries the new values.
+   *  Returns the new entry (or the updated one when the entry starts in/after that month). */
+  Store.prototype.splitEntry = function (id, month, fields) {
+    var cur = this.get(id); if (!cur) return null;
+    var from = firstDay(month), old = plan(cur);
+    if (old.sc.start >= from || firstOccurrence(cur) === null || firstOccurrence(cur) >= from) return this.updateEntry(id, fields);
+    var before = occurrences(cur, old.sc.start, addDays(from, -1)).length;
+    var f = {}, k; for (k in cur) f[k] = cur[k]; for (k in fields) f[k] = fields[k];
+    var ns = normSched(f.sched);
+    if (ns.start < from) { // keep the rhythm: first charge of the new part = first charge on/after the month
+      var nx = nextOccurrence({ sched: ns, end: { type: 'none' } }, from);
+      ns.start = nx || from;
+      if (ns.unit === 'm' && !ns.last) ns.day = normSched(f.sched).day;
+    }
+    f.sched = ns;
+    var en = normEnd(f.end);
+    if (en.type === 'count') { en.count = en.count - before; if (en.count < 1) return null; }
+    if (en.type === 'months') { var lim = old.limit; en = lim && lim >= from ? { type: 'date', date: lim } : { type: 'none' }; }
+    f.end = en;
+    delete f.id; delete f.src;
+    var oldEnd = { type: 'date', date: addDays(from, -1) };
+    if (old.limit && old.limit < oldEnd.date) oldEnd.date = old.limit;
+    if (old.en.type === 'count' && before <= old.en.count) oldEnd = { type: 'count', count: before };
+    this.updateEntry(id, { end: oldEnd });
+    return this.addEntry(f);
+  };
   Store.prototype.removeItem = function (itemId) {
     var r = this.doc.records;
     for (var k in r) if (!r[k].del && r[k].type === 'val' && r[k].itemId === itemId) this.remove(k);
     this.remove(itemId);
   };
 
+  // ---------- dates (plain "YYYY-MM-DD" strings, calendar dates without time zone) ----------
+  function pad2(n) { return (n < 10 ? '0' : '') + n; }
+  function dateKey(y, m, d) { return y + '-' + pad2(m) + '-' + pad2(d); }
+  function daysInMonth(y, m) { return new Date(Date.UTC(y, m, 0)).getUTCDate(); }
+  function isDate(s) {
+    if (typeof s !== 'string' || s.length !== 10 || s[4] !== '-' || s[7] !== '-') return false;
+    if (!isDigits(s.slice(0, 4)) || !isDigits(s.slice(5, 7)) || !isDigits(s.slice(8))) return false;
+    var y = parseInt(s.slice(0, 4), 10), m = parseInt(s.slice(5, 7), 10), d = parseInt(s.slice(8), 10);
+    return y >= 1900 && y <= 2999 && m >= 1 && m <= 12 && d >= 1 && d <= daysInMonth(y, m);
+  }
+  function parseDate(s) { return { y: parseInt(s.slice(0, 4), 10), m: parseInt(s.slice(5, 7), 10), d: parseInt(s.slice(8, 10), 10) }; }
+  function dayNum(s) { var p = parseDate(s); return Math.round(Date.UTC(p.y, p.m - 1, p.d) / 86400000); }
+  function fromDayNum(n) { var t = new Date(n * 86400000); return dateKey(t.getUTCFullYear(), t.getUTCMonth() + 1, t.getUTCDate()); }
+  function addDays(s, n) { return fromDayNum(dayNum(s) + n); }
+  function today(d) { d = d || new Date(); return dateKey(d.getFullYear(), d.getMonth() + 1, d.getDate()); }
+  function monthOf(s) { return s.slice(0, 7); }
+  function firstDay(month) { return month + '-01'; }
+  function lastDay(month) { var p = parseMonth(month); return dateKey(p.y, p.m, daysInMonth(p.y, p.m)); }
+  /** Same day n months later (clamped to the month's length): 2026-01-31 + 1 -> 2026-02-28. */
+  function addMonthsDate(s, n, day) {
+    var p = parseDate(s), k = addMonths(monthKey(p.y, p.m), n), q = parseMonth(k);
+    var d = day || p.d, dim = daysInMonth(q.y, q.m);
+    return dateKey(q.y, q.m, d > dim ? dim : d);
+  }
+  /** "2026-11-05" -> "05.11.2026" */
+  function formatDate(s, short) { if (!isDate(s)) return ''; return s.slice(8) + '.' + s.slice(5, 7) + '.' + (short ? '' : s.slice(0, 4)); }
+  /** "05.11.2026" / "5.11.2026" / "2026-11-05" -> "2026-11-05" or null */
+  function parseDateInput(v) {
+    v = String(v == null ? '' : v).trim();
+    if (isDate(v)) return v;
+    var p = v.split('.');
+    if (p.length !== 3 || !isDigits(p[0]) || !isDigits(p[1]) || !isDigits(p[2])) return null;
+    var y = parseInt(p[2], 10); if (p[2].length === 2) y += 2000;
+    var s = dateKey(y, parseInt(p[1], 10), parseInt(p[0], 10));
+    return isDate(s) ? s : null;
+  }
+
+  // ---------- schedules (recurring entries) ----------
+  // entry {kind: income|cost|sub, name, amount (cents per charge), cat, method, note,
+  //        sched: {cyc: monthly|months|yearly|custom|once, unit: m|w|d, every: N, start: "YYYY-MM-DD", day: 1..31, last: bool},
+  //        end:   {type: none|count|months|date, count: N, months: N, date: "YYYY-MM-DD"}}
+  // unit m: charged on `day` (or the month's last day) every N months, first charge on/after `start`.
+  // unit w/d: charged every N weeks/days starting exactly on `start`.
+  var KINDS = ['income', 'cost', 'sub'];
+  function clampInt(v, lo, hi, dflt) { v = parseInt(v, 10); if (!(v >= lo)) return dflt; return v > hi ? hi : v; }
+
+  /** Returns a cleaned copy of sched/end (never throws; bad values get safe defaults). */
+  function normSched(sc, fallbackStart) {
+    sc = sc || {};
+    var start = isDate(sc.start) ? sc.start : (fallbackStart || today());
+    var unit = sc.unit === 'w' || sc.unit === 'd' ? sc.unit : 'm';
+    var out = { cyc: sc.cyc || '', unit: unit, every: clampInt(sc.every, 1, 999, 1), start: start,
+      day: clampInt(sc.day, 1, 31, parseDate(start).d), last: !!sc.last };
+    if (['monthly', 'months', 'yearly', 'custom', 'once'].indexOf(out.cyc) < 0) {
+      out.cyc = unit !== 'm' ? 'custom' : out.every === 1 ? 'monthly' : out.every === 12 ? 'yearly' : 'months';
+    }
+    return out;
+  }
+  function normEnd(en) {
+    en = en || {};
+    var type = ['none', 'count', 'months', 'date'].indexOf(en.type) >= 0 ? en.type : 'none';
+    var out = { type: type };
+    if (type === 'count') out.count = clampInt(en.count, 1, 9999, 1);
+    if (type === 'months') out.months = clampInt(en.months, 1, 1200, 12);
+    if (type === 'date') { if (isDate(en.date)) out.date = en.date; else out.type = 'none'; }
+    return out;
+  }
+
+  /** Precomputed schedule of an entry: {sc, en, step (days, unit w/d), base (month index), off, limit (last allowed date)}. */
+  function plan(e) {
+    var sc = normSched(e.sched), en = normEnd(e.end);
+    if (sc.cyc === 'once') en = { type: 'count', count: 1 };
+    var p = { sc: sc, en: en, unit: sc.unit };
+    if (sc.unit === 'm') {
+      var sp = parseDate(sc.start);
+      p.base = sp.y * 12 + sp.m - 1;
+      var c0 = chargeDate(p, p.base);
+      p.off = c0 < sc.start ? 1 : 0; // the charge day in the start month lies before the start date
+    } else p.step = sc.every * (sc.unit === 'w' ? 7 : 1);
+    p.limit = null;
+    if (en.type === 'date') p.limit = en.date;
+    else if (en.type === 'months') p.limit = addDays(addMonthsDate(sc.start, en.months), -1);
+    return p;
+  }
+  function chargeDate(p, mi) { // charge date in month index mi (unit m)
+    var y = Math.floor(mi / 12), m = mi % 12 + 1, dim = daysInMonth(y, m), d = p.sc.last ? dim : p.sc.day;
+    return dateKey(y, m, d > dim ? dim : d);
+  }
+  function nth(p, k) { // date of the k-th charge (0-based), ignoring the end condition
+    if (p.unit === 'm') return chargeDate(p, p.base + (k + p.off) * p.sc.every);
+    return fromDayNum(dayNum(p.sc.start) + k * p.step);
+  }
+  function allowed(p, k, date) {
+    if (p.en.type === 'count' && k >= p.en.count) return false;
+    if (p.limit !== null && date > p.limit) return false;
+    return true;
+  }
+
+  /** All charge dates of entry e between from and to (inclusive, "YYYY-MM-DD"). */
+  function occurrences(e, from, to, maxN) {
+    var p = e && e._plan ? e._plan : plan(e), out = [], k;
+    maxN = maxN || 5000;
+    if (to < p.sc.start) return out;
+    if (p.unit === 'm') {
+      var fp = parseDate(from < p.sc.start ? p.sc.start : from), fi = fp.y * 12 + fp.m - 1;
+      k = Math.ceil((fi - p.base) / p.sc.every) - p.off - 1; if (k < 0) k = 0;
+    } else {
+      k = Math.ceil((dayNum(from) - dayNum(p.sc.start)) / p.step); if (k < 0) k = 0;
+    }
+    for (var guard = 0; guard < maxN + 3; guard++, k++) {
+      var d = nth(p, k);
+      if (d > to) break;
+      if (!allowed(p, k, d)) break;
+      if (d >= from) { out.push(d); if (out.length >= maxN) break; }
+    }
+    return out;
+  }
+  function occurrencesInMonth(e, month) { return occurrences(e, firstDay(month), lastDay(month)); }
+  /** First charge on or after `from`, or null when the entry has ended. */
+  function nextOccurrence(e, from) {
+    var p = e && e._plan ? e._plan : plan(e);
+    var lim = p.limit || addMonthsDate(from < p.sc.start ? p.sc.start : from, Math.max(13, (p.unit === 'm' ? p.sc.every : Math.ceil(p.step / 28)) + 1));
+    var l = occurrences(e, from, lim, 1);
+    return l.length ? l[0] : null;
+  }
+  /** Date of the last charge when the entry ends (null = runs indefinitely). */
+  function lastOccurrence(e) {
+    var p = e && e._plan ? e._plan : plan(e), k;
+    if (p.en.type === 'none') return null;
+    if (p.en.type === 'count') return nth(p, p.en.count - 1);
+    if (p.limit < p.sc.start) return null;
+    if (p.unit === 'm') { var lp = parseDate(p.limit); k = Math.floor((lp.y * 12 + lp.m - 1 - p.base) / p.sc.every) - p.off + 1; }
+    else k = Math.floor((dayNum(p.limit) - dayNum(p.sc.start)) / p.step) + 1;
+    for (; k >= 0; k--) { var d = nth(p, k); if (d <= p.limit) return d; }
+    return null;
+  }
+  function firstOccurrence(e) { var p = e && e._plan ? e._plan : plan(e); var d = nth(p, 0); return allowed(p, 0, d) ? d : null; }
+  /** active | upcoming | ended (relative to the date `on`). */
+  function entryStatus(e, on) {
+    var f = firstOccurrence(e);
+    if (!f) return 'ended';
+    if (f > on) return 'upcoming';
+    var l = lastOccurrence(e);
+    if (l !== null && l < on) return 'ended';
+    return 'active';
+  }
+  /** Average amount per month (for comparisons): amount * charges per month. */
+  function monthlyEquivalent(e) {
+    var sc = normSched(e.sched), a = e.amount || 0;
+    if (sc.cyc === 'once') return 0;
+    if (sc.unit === 'm') return Math.round(a / sc.every);
+    var days = sc.every * (sc.unit === 'w' ? 7 : 1);
+    return Math.round(a * 365.25 / 12 / days);
+  }
+
+  /** Clean entry record fields from user input (used by the UI and tests). */
+  function makeEntry(f) {
+    var sched = normSched(f.sched), end = normEnd(f.end);
+    if (sched.cyc === 'once') end = { type: 'count', count: 1 };
+    return { type: 'entry', kind: KINDS.indexOf(f.kind) >= 0 ? f.kind : 'cost', name: String(f.name || '').slice(0, 80),
+      amount: Math.max(0, Math.round(f.amount || 0)), cat: String(f.cat || '').slice(0, 40), method: String(f.method || '').slice(0, 60),
+      note: String(f.note || '').slice(0, 300), sched: sched, end: end };
+  }
+
+  // ---------- migration of v0.0.1 data (items + monthly values) to entries ----------
+  // v0.0.1 records stay untouched (a v0.0.1 device keeps working with them). Every derived record is deterministic:
+  // id "mig|<itemId>|<YYYY-MM>", dev "mig" and ts = newest change of the legacy item, so two devices migrating the
+  // same data produce identical records, and any later user edit (newer ts) wins over the migration.
+  // If a v0.0.1 device changes the legacy item later, its ts grows and the entries are derived again.
+  function legacySegments(item, vals) {
+    var out = [], start = item.startMonth;
+    if (!isMonth(start)) return out;
+    if (!item.recurring) {
+      for (var i = 0; i < vals.length; i++) if (vals[i].month === start && !vals[i].stop) out.push({ from: start, to: start, amount: vals[i].amount, once: true });
+      return out.slice(-1);
+    }
+    var pts = [];
+    vals.forEach(function (v) { pts.push({ m: v.month < start ? start : v.month, v: v }); });
+    pts.sort(function (a, b) { return a.m < b.m ? -1 : a.m > b.m ? 1 : 0; });
+    var dedup = []; // several values before the start month collapse to the last one
+    pts.forEach(function (p) { if (dedup.length && dedup[dedup.length - 1].m === p.m) dedup[dedup.length - 1] = p; else dedup.push(p); });
+    for (var j = 0; j < dedup.length; j++) {
+      var nx = j + 1 < dedup.length ? dedup[j + 1].m : null;
+      if (dedup[j].v.stop) continue;
+      out.push({ from: dedup[j].m, to: nx ? addMonths(nx, -1) : null, amount: dedup[j].v.amount });
+    }
+    return out;
+  }
+  function legacyEntries(item, vals) {
+    var cyc = item.kind === 'sub' ? (item.cycle || 1) : 1, res = [];
+    legacySegments(item, vals).forEach(function (sg) {
+      if (sg.once) {
+        res.push({ id: 'mig|' + item.id + '|' + sg.from, f: { kind: item.kind, name: item.name, amount: sg.amount, cat: item.cat,
+          sched: { cyc: 'once', unit: 'm', every: 1, start: firstDay(sg.from), day: 1 }, end: { type: 'count', count: 1 } } });
+        return;
+      }
+      var first = sg.from, d = monthDiff(item.startMonth, first) % cyc;
+      if (d) first = addMonths(first, cyc - d);
+      if (sg.to && first > sg.to) return;
+      res.push({ id: 'mig|' + item.id + '|' + sg.from, f: { kind: item.kind, name: item.name, amount: sg.amount, cat: item.cat,
+        sched: { unit: 'm', every: cyc, start: firstDay(first), day: 1 }, end: sg.to ? { type: 'date', date: lastDay(sg.to) } : { type: 'none' } } });
+    });
+    return res;
+  }
+  /** Brings legacy items into entries. Mutates doc; returns the number of changed records. */
+  function migrate(doc) {
+    var r = doc.records, k, x, items = {}, vals = {}, lts = {}, marks = {}, derived = {}, n = 0;
+    var bump = function (id, ts) { if (!(lts[id] >= ts)) lts[id] = ts; };
+    for (k in r) {
+      x = r[k];
+      if (x.type === 'item') { items[k] = x; bump(k, x.ts); }
+      else if (x.type === 'val') {
+        var parts = k.split('|'); if (parts.length !== 3) continue;
+        bump(parts[1], x.ts);
+        if (!x.del) (vals[parts[1]] = vals[parts[1]] || []).push(x);
+      } else if (x.type === 'migmark') marks[k.slice(8)] = x;
+      else if (x.type === 'entry' && k.slice(0, 4) === 'mig|') {
+        var p2 = k.split('|'); (derived[p2[1]] = derived[p2[1]] || []).push(k);
+      }
+    }
+    for (var id in lts) {
+      var ts = lts[id], mk = marks[id];
+      if (mk && !mk.del && mk.srcTs >= ts) continue;
+      var it = items[id], want = {}, list = it && !it.del ? legacyEntries(it, (vals[id] || []).sort(byMonth)) : [];
+      if (!it && !mk && !derived[id]) continue;
+      list.forEach(function (e) {
+        var rec = makeEntry(e.f); rec.id = e.id; rec.src = id; rec.ts = ts; rec.dev = 'mig'; rec.del = false;
+        want[e.id] = true;
+        var cur = r[e.id];
+        if (!cur || cur.ts < ts) { r[e.id] = rec; n++; }
+      });
+      (derived[id] || []).forEach(function (eid) {
+        var cur = r[eid];
+        if (!want[eid] && cur && !cur.del && cur.ts < ts) { r[eid] = { id: eid, type: 'entry', ts: ts, dev: 'mig', del: true }; n++; }
+      });
+      r['migmark|' + id] = { id: 'migmark|' + id, type: 'migmark', itemId: id, srcTs: ts, ts: ts, dev: 'mig', del: false };
+      n++;
+    }
+    if (doc.schema !== 2) { doc.schema = 2; n++; }
+    return n;
+  }
+  /** True when the document still has v0.0.1 income/cost records (shown as a hint, nothing to do for the user). */
+  function hasLegacy(doc) { var r = doc.records; for (var k in r) if (r[k].type === 'item' && !r[k].del) return true; return false; }
+
   // ---------- calculations ----------
   function byMonth(a, b) { return a.month < b.month ? -1 : a.month > b.month ? 1 : 0; }
 
   /** Builds lookup tables once per render. */
   function buildIndex(doc) {
-    var idx = { debts: [], items: [], debtById: {}, itemById: {}, vals: {}, pays: {}, borrows: {} };
+    var idx = { debts: [], items: [], entries: [], debtById: {}, itemById: {}, entryById: {}, vals: {}, pays: {}, borrows: {} };
     var r = doc.records, k, x;
     for (k in r) {
       x = r[k]; if (x.del) continue;
       if (x.type === 'debt') { idx.debts.push(x); idx.debtById[x.id] = x; }
       else if (x.type === 'item') { idx.items.push(x); idx.itemById[x.id] = x; }
+      else if (x.type === 'entry' && typeof x.kind === 'string') {
+        var e = {}; for (var f in x) e[f] = x[f];
+        Object.defineProperty(e, '_plan', { value: plan(x), enumerable: false });
+        idx.entries.push(e); idx.entryById[x.id] = e;
+      }
     }
     for (k in r) {
       x = r[k]; if (x.del) continue;
@@ -235,6 +520,7 @@
     var byName = function (a, b) { var x = (a.name || '').toLowerCase(), y = (b.name || '').toLowerCase(); return x < y ? -1 : x > y ? 1 : (a.id < b.id ? -1 : 1); };
     idx.debts.sort(function (a, b) { return a.startMonth < b.startMonth ? -1 : a.startMonth > b.startMonth ? 1 : byName(a, b); });
     idx.items.sort(byName);
+    idx.entries.sort(byName);
     return idx;
   }
 
@@ -295,12 +581,12 @@
   function monthSummary(idx, month) {
     var s = { month: month, incomes: [], costs: [], subs: [], debts: [],
       totals: { income: 0, costs: 0, subs: 0, payments: 0, borrowedCash: 0, borrowed: 0 }, surplus: 0 };
-    for (var i = 0; i < idx.items.length; i++) {
-      var it = idx.items[i], a = itemAmount(idx, it, month);
-      if (a === null) continue;
-      var row = { item: it, amount: a, own: itemSetThisMonth(idx, it, month) };
-      if (it.kind === 'income') { s.incomes.push(row); s.totals.income += a; }
-      else if (it.kind === 'sub') { s.subs.push(row); s.totals.subs += a; }
+    for (var i = 0; i < idx.entries.length; i++) {
+      var en = idx.entries[i], dates = occurrencesInMonth(en, month);
+      if (!dates.length) continue;
+      var a = dates.length * (en.amount || 0), row = { entry: en, amount: a, per: en.amount || 0, dates: dates };
+      if (en.kind === 'income') { s.incomes.push(row); s.totals.income += a; }
+      else if (en.kind === 'sub') { s.subs.push(row); s.totals.subs += a; }
       else { s.costs.push(row); s.totals.costs += a; }
     }
     for (var j = 0; j < idx.debts.length; j++) {
@@ -316,6 +602,17 @@
     }
     s.surplus = s.totals.income + s.totals.borrowedCash - s.totals.costs - s.totals.subs - s.totals.payments;
     return s;
+  }
+
+  /** Next charges/incomes from `from` (inclusive) for `days` days, sorted by date. kinds: optional filter list. */
+  function upcoming(idx, from, days, kinds) {
+    var to = addDays(from, days - 1), out = [];
+    idx.entries.forEach(function (e) {
+      if (kinds && kinds.indexOf(e.kind) < 0) return;
+      occurrences(e, from, to, 40).forEach(function (d) { out.push({ date: d, entry: e, amount: e.amount || 0 }); });
+    });
+    out.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : (a.entry.name < b.entry.name ? -1 : 1); });
+    return out;
   }
 
   /** Global debt list as of the end of a month. */
@@ -334,10 +631,12 @@
   function dataRange(idx, fallback) {
     var lo = null, hi = null, r, k, upd = function (m) { if (!m) return; if (lo === null || m < lo) lo = m; if (hi === null || m > hi) hi = m; };
     for (k = 0; k < idx.debts.length; k++) upd(idx.debts[k].startMonth);
-    for (k = 0; k < idx.items.length; k++) upd(idx.items[k].startMonth);
+    for (k = 0; k < idx.entries.length; k++) {
+      var f0 = firstOccurrence(idx.entries[k]); if (f0) upd(monthOf(f0));
+      var l0 = lastOccurrence(idx.entries[k]); if (l0) upd(monthOf(l0));
+    }
     for (r in idx.pays) idx.pays[r].forEach(function (p) { upd(p.month); });
     for (r in idx.borrows) idx.borrows[r].forEach(function (p) { upd(p.month); });
-    for (r in idx.vals) idx.vals[r].forEach(function (p) { upd(p.month); });
     return { from: lo || fallback, to: hi || fallback };
   }
 
@@ -390,7 +689,13 @@
     buildIndex: buildIndex, itemAmount: itemAmount, itemSetThisMonth: itemSetThisMonth, debtBalance: debtBalance,
     debtBalanceBefore: debtBalanceBefore, debtTotals: debtTotals, paymentIn: paymentIn, borrowsIn: borrowsIn,
     monthSummary: monthSummary, debtOverview: debtOverview, dataRange: dataRange, monthsBetween: monthsBetween,
-    mergeDocs: mergeDocs, compact: compact
+    mergeDocs: mergeDocs, compact: compact,
+    pad2: pad2, dateKey: dateKey, daysInMonth: daysInMonth, isDate: isDate, dayNum: dayNum, addDays: addDays, today: today,
+    monthOf: monthOf, firstDay: firstDay, lastDay: lastDay, addMonthsDate: addMonthsDate, formatDate: formatDate, parseDateInput: parseDateInput,
+    KINDS: KINDS, normSched: normSched, normEnd: normEnd, occurrences: occurrences, occurrencesInMonth: occurrencesInMonth,
+    nextOccurrence: nextOccurrence, lastOccurrence: lastOccurrence, firstOccurrence: firstOccurrence, entryStatus: entryStatus,
+    monthlyEquivalent: monthlyEquivalent, makeEntry: makeEntry, migrate: migrate, hasLegacy: hasLegacy, legacyEntries: legacyEntries,
+    upcoming: upcoming
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.MCCore = api;
 })(this);
