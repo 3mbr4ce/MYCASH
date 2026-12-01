@@ -34,7 +34,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "-dir is required")
 		os.Exit(2)
 	}
-	n, err := syncnet.NewNode(*dir, *kind, "0.0.2", *name, *port)
+	n, err := syncnet.NewNode(*dir, *kind, "0.0.3", *name, *port)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)

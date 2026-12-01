@@ -157,12 +157,12 @@ function newTotals(doc) {
 }
 t('migration: v0.0.1 items give the same month totals (no data loss)', () => {
   const s = legacyDoc();
-  const before = legacyTotals(s.doc, MONTHS), recs = JSON.stringify(Object.keys(s.doc.records).filter(k => !k.startsWith('mig')).map(k => s.doc.records[k]));
+  const before = legacyTotals(s.doc, MONTHS), recs = JSON.stringify(Object.keys(s.doc.records).filter(k => !/^(mig|credmig\||pmmig\|)/.test(k)).map(k => s.doc.records[k]));
   assert.ok(C.migrate(s.doc) > 0);
   assert.deepStrictEqual(newTotals(s.doc), before);
   // legacy records untouched
-  assert.strictEqual(JSON.stringify(Object.keys(s.doc.records).filter(k => !k.startsWith('mig')).map(k => s.doc.records[k])), recs);
-  assert.strictEqual(s.doc.schema, 2);
+  assert.strictEqual(JSON.stringify(Object.keys(s.doc.records).filter(k => !/^(mig|credmig\||pmmig\|)/.test(k)).map(k => s.doc.records[k])), recs);
+  assert.strictEqual(s.doc.schema, C.SCHEMA);
   const idx = C.buildIndex(s.doc);
   const names = idx.entries.map(e => e.name + ':' + e.amount).sort();
   assert.deepStrictEqual(names, ['Cloud:2999', 'Quarterly:3000', 'Rent:90000', 'Repair:12000', 'Salary:250000', 'Salary:260000']);

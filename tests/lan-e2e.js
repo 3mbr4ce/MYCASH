@@ -115,6 +115,41 @@ const loop = qr => { const p = qr.split(';'); p[1] = '127.0.0.1'; return p.join(
     const ka2 = C.buildIndex(A.store.doc), kb2 = C.buildIndex(B.store.doc);
     check('conflict is retried and both end equal', r.ok && ka2.debts.length === kb2.debts.length && ka2.debts.length === 3, { r, a: ka2.debts.length, b: kb2.debts.length });
 
+    // 0.0.3: payment methods, creditors, bills and bill status travel; B acts like a 0.0.2 device for one edit
+    const giro = A.store.addPm({ name: 'Girokonto', ptype: 'bank' });
+    const laura = A.store.addCred({ name: 'Laura', ctype: 'person' });
+    const vac = A.store.addDebt('Laura · Urlaub', 30000, '2026-11', '', { credId: laura.id, label: 'Urlaub' });
+    A.store.setPayment(vac.id, '2026-11', 5000, giro.id);
+    const tel = A.store.addBill({ month: '2026-11', provider: 'Telekom', name: 'Internet', amount: 3999, cat: 'Phone & Internet' });
+    A.store.setBillStatus(tel.id, '2026-11', { paid: true, paidDate: '2026-11-20', pmId: giro.id });
+    await A.save();
+    r = await B.sync(aId);
+    check('0.0.3 records sync (pm, cred, debt, bill, status)', r.ok, r);
+    await sleep(300);
+    let ia3 = C.buildIndex(A.store.doc), ib3 = C.buildIndex(B.store.doc);
+    const bOf = (ix) => C.billsInMonth(ix, '2026-11').find(x => x.srcId === tel.id);
+    check('client sees creditor, sub-debt and payment method', ib3.debtCred[vac.id] === laura.id && ib3.pmById[giro.id] && C.pmOf(ib3, ib3.pays[vac.id][0]).id === giro.id);
+    check('client sees the bill as paid', bOf(ib3) && bOf(ib3).paid && bOf(ib3).paidDate === '2026-11-20');
+    // a 0.0.2 device edits the debt (patch keeps unknown fields) and writes a payment without pmId
+    B.store.patch(vac.id, { name: 'Laura · Urlaub 2026', start: 35000 });
+    B.store.put({ id: 'pay|' + vac.id + '|2026-12', type: 'pay', debtId: vac.id, month: '2026-12', amount: 7000 });
+    await B.save();
+    r = await B.sync(aId);
+    await sleep(300);
+    ia3 = C.buildIndex(A.store.doc); ib3 = C.buildIndex(B.store.doc);
+    check('after a 0.0.2-style edit the debt stays under its creditor on both', r.ok && ia3.debtCred[vac.id] === laura.id && ib3.debtCred[vac.id] === laura.id && ia3.debtById[vac.id].start === 35000);
+    check('creditor totals identical on both', JSON.stringify(C.creditorOverview(ia3, '2026-12').groups.map(g => [g.id, g.total])) === JSON.stringify(C.creditorOverview(ib3, '2026-12').groups.map(g => [g.id, g.total])));
+    // migrating 0.0.2 data separately on both devices gives the same records (no duplicates after sync)
+    const fix = require('./fixtures/doc-0.0.2.json');
+    const fa = JSON.parse(JSON.stringify(fix)), fb = JSON.parse(JSON.stringify(fix));
+    C.migrate(fa); C.migrate(fb);
+    A.store.doc = C.mergeDocs(A.store.doc, fa).doc; await A.save();
+    B.store.doc = C.mergeDocs(B.store.doc, fb).doc; await B.save();
+    r = await B.sync(aId);
+    await sleep(300);
+    ia3 = C.buildIndex(A.store.doc); ib3 = C.buildIndex(B.store.doc);
+    check('separately migrated 0.0.2 data merges without duplicates', r.ok && ia3.pms.length === ib3.pms.length && ia3.pms.length === 5 && ia3.creds.length === ib3.creds.length && ia3.creds.length === 4, { pa: ia3.pms.map(x => x.name), ca: ia3.creds.map(x => x.name) });
+
     // unpaired device refused
     await A.call('removePeer', [bId]);
     r = await B.call('pull', [aId]);

@@ -31,7 +31,7 @@ var indexHTML string
 
 const (
 	appName    = "MYCASH"
-	appVersion = "0.0.2"
+	appVersion = "0.0.3"
 )
 
 func init() { runtime.LockOSThread() } // all Win32 / WebView2 calls happen on the window's thread

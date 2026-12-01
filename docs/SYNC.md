@@ -1,4 +1,4 @@
-# MYCASH LAN sync and data model (v0.0.2)
+# MYCASH LAN sync and data model (v0.0.3)
 
 Devices sync directly over the local network. No server, no internet, no account.
 Both apps must be open (Android: app in foreground; Windows: window open).
@@ -57,11 +57,41 @@ Both apps must be open (Android: app in foreground; Windows: window open).
   if the item is deleted there, its entries are deleted too.
 - "Months" is view-only from v0.0.2 on (only debt payments are entered there); new income/costs/subscriptions go to "Recurring".
 
+## Data model (schema 3, since v0.0.3)
+New record types (all normal LWW records, merge unchanged):
+- `pm` payment method `{name, ptype:'bank'|'card'|'cash'|'paypal'|'other', note}`.
+- `cred` creditor `{name, ctype:'person'|'institution', note}`.
+- `bill` manual bill `{month:'YYYY-MM', provider, name, amount, cat, due:'YYYY-MM-DD', pmId, note}`.
+- `bst` bill status, id `bst|<entryId or billId>|<YYYY-MM>` `{srcId, month, paid, paidDate, pmId, note}` – one per
+  bill and month, so marking different bills/months on two devices never conflicts.
+New fields: `entry.pmId`, `entry.provider`; `debt.credId`, `debt.label` (purpose); `pay.pmId`, `borrow.pmId`.
+`debt.name` keeps the full name ("Laura · Vacation") and `entry.method` the payment method's name, so 0.0.2 devices
+still show something sensible.
+Manual bills count as living costs in the surplus. The bill status is tracking only (it does not change amounts).
+
+## Migration from v0.0.2 (decision)
+`C.migrate()` (on load and after every sync) only **adds** records, never changes or deletes existing ones:
+- Every distinct payment-method text of an entry (case and spaces ignored: "Girokonto", "girokonto ", …) becomes a
+  payment method `pmmig|<normalised text>` (name = the first spelling in sort order, type guessed).
+- **Every 0.0.2 debt becomes its own creditor** `credmig|<debtId>` (name = debt name, person/institution guessed),
+  instead of one "Unassigned" group. This matches the usual case (one debt per person/bank); debts of the same
+  person are joined by moving them to one creditor (edit debt → creditor). A migrated creditor without debts is hidden.
+- Both use fixed ids, `ts:1` and device `mig`, so devices migrating separately create identical records (no duplicates
+  after sync) and every real edit wins. A record that already exists (also deleted) is never created again.
+- Links are resolved when reading: an entry/payment without `pmId` uses its method text (migrated method first);
+  a debt without a `credId` field uses `credmig|<id>`; a debt whose creditor was deleted shows under "Unassigned".
+
 ## Mixed versions
 - v0.0.1 and v0.0.2 still pair and sync. v0.0.1 ignores the new record types but stores and forwards them.
 - A v0.0.1 device does not show entries created on v0.0.2. Update all devices to v0.0.2 soon.
+- v0.0.2 and v0.0.3 pair and sync; 0.0.2 stores and forwards `pm`, `cred`, `bill` and `bst` records unchanged.
+  Limits of a 0.0.2 device: it does not show payment methods, creditors, bills or bill status; its surplus does not
+  include manual bills; editing an entry there drops `pmId`/`provider` (the method name still links the payment
+  method, the provider is lost); a debt payment entered there has no payment method; renaming a debt there changes
+  `debt.name` only (0.0.3 keeps showing the purpose). Debts keep their creditor (0.0.2 edits keep unknown debt fields).
 - `tests/lan-e2e.js` syncs a legacy item from one node with an entry from the other and checks both sides
-  migrate to the same records.
+  migrate to the same records; it also syncs payment methods, creditors, bills and bill status, a 0.0.2-style debt
+  edit and payment, and 0.0.2 data migrated separately on both nodes (no duplicates).
 
 ## Device-local settings
 - `prefs.json` (language, PDF orientation) is not synced.
@@ -69,7 +99,8 @@ Both apps must be open (Android: app in foreground; Windows: window open).
   (Android) or the WebView2 profile (Windows, removed on the automatic restart) is cleared too.
   Other paired devices keep their own copy.
 
-## Limits (v0.0.2)
+## Limits (v0.0.3)
 - No automatic discovery; the address comes from the QR or from the last request.
 - Windows may ask to allow MYCASH in the firewall (the installer can add a private-network rule for TCP 47870).
 - Sync only while both apps are open.
+- Bill status is set by hand; MYCASH does not read bank statements.

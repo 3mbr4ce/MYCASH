@@ -119,9 +119,17 @@
   //   val    id "val|<itemId>|<month>"  {itemId, month, amount, stop}          (item/val: v0.0.1, read only since 0.0.2)
   //   entry  {kind, name, amount, cat, method, note, sched, end, src?}         (0.0.2: recurring income/costs/subscriptions)
   //   migmark id "migmark|<itemId>" {itemId, srcTs}                            (0.0.2: item already migrated up to srcTs)
+  // 0.0.3 (schema 3):
+  //   pm     {name, ptype: bank|card|cash|paypal|other, note}                     payment method ("Paid with")
+  //   cred   {name, ctype: person|institution, note}                             creditor (debts are grouped under it)
+  //   bill   {month, provider, name, amount, cat, due, pmId, note}               manual bill of one month (e.g. ISP invoice)
+  //   bst    id "bst|<entryId or billId>|<month>" {srcId, month, paid, paidDate, pmId, note}   bill status (red/green)
+  //   entry  + pmId, provider;  debt + credId, label (purpose);  pay/borrow + pmId
+  //   migrated 0.0.2 data: "pmmig|<method text>" and "credmig|<debtId>" records (see migrate())
   var COST_CATEGORIES = ['Rent', 'Utilities', 'Food', 'Transport', 'Insurance', 'Phone & internet', 'Health', 'Household', 'Leisure', 'Other'];
 
-  function emptyDoc() { return { format: 'mycash', schema: 2, records: {} }; }
+  var SCHEMA = 3;
+  function emptyDoc() { return { format: 'mycash', schema: SCHEMA, records: {} }; }
 
   function parseDoc(text) {
     if (!text) return emptyDoc();
@@ -170,16 +178,50 @@
   };
 
   // ----- debts -----
-  Store.prototype.addDebt = function (name, startCents, startMonth, note) {
-    return this.put({ type: 'debt', name: name, start: startCents, startMonth: startMonth, note: note || '' });
+  /** extra (0.0.3): {credId, label}. `name` stays the full display name for 0.0.2 devices ("Laura · Vacation"). */
+  Store.prototype.addDebt = function (name, startCents, startMonth, note, extra) {
+    var r = { type: 'debt', name: name, start: startCents, startMonth: startMonth, note: note || '' };
+    if (extra) { r.credId = extra.credId || ''; if (extra.label) r.label = String(extra.label).slice(0, 80); }
+    return this.put(r);
   };
-  Store.prototype.setPayment = function (debtId, month, cents) {
-    var id = 'pay|' + debtId + '|' + month;
+  /** pmId: payment method; undefined keeps the one stored for this payment. */
+  Store.prototype.setPayment = function (debtId, month, cents, pmId) {
+    var id = 'pay|' + debtId + '|' + month, cur = this.get(id);
     if (!cents) { this.remove(id); return null; }
-    return this.put({ id: id, type: 'pay', debtId: debtId, month: month, amount: cents });
+    var r = { id: id, type: 'pay', debtId: debtId, month: month, amount: cents };
+    var pm = pmId === undefined ? (cur && cur.pmId) : pmId;
+    if (pm) r.pmId = pm;
+    return this.put(r);
   };
-  Store.prototype.addBorrow = function (debtId, month, cents, note, cash) {
-    return this.put({ type: 'borrow', debtId: debtId, month: month, amount: cents, note: note || '', cash: !!cash });
+  Store.prototype.addBorrow = function (debtId, month, cents, note, cash, pmId) {
+    var r = { type: 'borrow', debtId: debtId, month: month, amount: cents, note: note || '', cash: !!cash };
+    if (pmId) r.pmId = pmId;
+    return this.put(r);
+  };
+  // ----- payment methods, creditors, bills (0.0.3) -----
+  var PM_TYPES = ['bank', 'card', 'cash', 'paypal', 'other'], CRED_TYPES = ['person', 'institution'];
+  Store.prototype.addPm = function (f) { return this.put(makePm(f)); };
+  Store.prototype.updatePm = function (id, f) { var cur = this.get(id); if (!cur) return null; var r = makePm(merge2(cur, f)); r.id = id; return this.put(r); };
+  Store.prototype.addCred = function (f) { return this.put(makeCred(f)); };
+  Store.prototype.updateCred = function (id, f) { var cur = this.get(id); if (!cur) return null; var r = makeCred(merge2(cur, f)); r.id = id; return this.put(r); };
+  /** Moves a debt to another creditor (credId '' = unassigned). */
+  Store.prototype.moveDebt = function (debtId, credId) { return this.patch(debtId, { credId: credId || '' }); };
+  Store.prototype.addBill = function (f) { return this.put(makeBill(f)); };
+  Store.prototype.updateBill = function (id, f) { var cur = this.get(id); if (!cur) return null; var r = makeBill(merge2(cur, f)); r.id = id; return this.put(r); };
+  Store.prototype.removeBill = function (id) {
+    var r = this.doc.records;
+    for (var k in r) if (!r[k].del && r[k].type === 'bst' && r[k].srcId === id) this.remove(k);
+    this.remove(id);
+  };
+  /** Paid/open status of a bill in a month. fields: {paid, paidDate, pmId, note}. */
+  Store.prototype.setBillStatus = function (srcId, month, fields) {
+    var id = 'bst|' + srcId + '|' + month, cur = this.get(id) || {};
+    var paid = fields.paid === undefined ? !!cur.paid : !!fields.paid;
+    var r = { id: id, type: 'bst', srcId: srcId, month: month, paid: paid,
+      paidDate: fields.paidDate !== undefined ? (isDate(fields.paidDate) ? fields.paidDate : '') : (cur.paidDate || ''),
+      pmId: fields.pmId !== undefined ? (fields.pmId || '') : (cur.pmId || ''), note: fields.note !== undefined ? String(fields.note || '').slice(0, 200) : (cur.note || '') };
+    if (!paid) r.paidDate = '';
+    return this.put(r);
   };
   Store.prototype.removeDebt = function (debtId) {
     var r = this.doc.records;
@@ -408,7 +450,39 @@
     if (sched.cyc === 'once') end = { type: 'count', count: 1 };
     return { type: 'entry', kind: KINDS.indexOf(f.kind) >= 0 ? f.kind : 'cost', name: String(f.name || '').slice(0, 80),
       amount: Math.max(0, Math.round(f.amount || 0)), cat: String(f.cat || '').slice(0, 40), method: String(f.method || '').slice(0, 60),
-      note: String(f.note || '').slice(0, 300), sched: sched, end: end };
+      note: String(f.note || '').slice(0, 300), sched: sched, end: end, pmId: String(f.pmId || ''), provider: String(f.provider || '').slice(0, 60) };
+  }
+  function merge2(a, b) { var o = {}, k; for (k in a) o[k] = a[k]; for (k in b) o[k] = b[k]; return o; }
+  function makePm(f) {
+    return { type: 'pm', name: String(f.name || '').trim().slice(0, 60), ptype: PM_TYPES.indexOf(f.ptype) >= 0 ? f.ptype : 'other', note: String(f.note || '').slice(0, 200) };
+  }
+  function makeCred(f) {
+    return { type: 'cred', name: String(f.name || '').trim().slice(0, 80), ctype: CRED_TYPES.indexOf(f.ctype) >= 0 ? f.ctype : 'person', note: String(f.note || '').slice(0, 300) };
+  }
+  function makeBill(f) {
+    var month = isMonth(f.month) ? f.month : monthOf(today());
+    return { type: 'bill', month: month, provider: String(f.provider || '').trim().slice(0, 60), name: String(f.name || '').trim().slice(0, 80),
+      amount: Math.max(0, Math.round(f.amount || 0)), cat: String(f.cat || '').slice(0, 40), due: isDate(f.due) && monthOf(f.due) === month ? f.due : '',
+      pmId: String(f.pmId || ''), note: String(f.note || '').slice(0, 300) };
+  }
+  /** Comparison key for names typed by hand: trimmed, lower case, single spaces. */
+  function normKey(s) {
+    var t = String(s == null ? '' : s).toLowerCase(), out = '', sp = false;
+    for (var i = 0; i < t.length; i++) { var c = t[i]; if (c === ' ' || c === '\t' || c === NBSP) { sp = out.length > 0; continue; } if (sp) { out += ' '; sp = false; } out += c; }
+    return out;
+  }
+  function hasAny(t, words) { for (var i = 0; i < words.length; i++) if (t.indexOf(words[i]) >= 0) return true; return false; }
+  function guessPmType(name) {
+    var t = normKey(name);
+    if (hasAny(t, ['paypal'])) return 'paypal';
+    if (hasAny(t, ['karte', 'card', 'visa', 'master', 'amex', 'kredit', 'credit'])) return 'card';
+    if (t === 'bar' || hasAny(t, ['bargeld', 'cash'])) return 'cash';
+    if (hasAny(t, ['konto', 'bank', 'giro', 'iban', 'account', 'lastschrift', 'überweisung', 'sepa', 'sparkasse', 'volksbank'])) return 'bank';
+    return 'other';
+  }
+  function guessCredType(name) {
+    var t = normKey(name);
+    return hasAny(t, ['bank', 'kredit', 'credit', 'card', 'karte', 'sparkasse', 'volksbank', 'versicherung', 'finanz', 'leasing', 'gmbh', ' ag', 'amt', 'klarna', 'paypal', 'loan', 'darlehen', 'santander', 'dkb', 'comdirect', 'n26']) ? 'institution' : 'person';
   }
 
   // ---------- migration of v0.0.1 data (items + monthly values) to entries ----------
@@ -485,7 +559,30 @@
       r['migmark|' + id] = { id: 'migmark|' + id, type: 'migmark', itemId: id, srcTs: ts, ts: ts, dev: 'mig', del: false };
       n++;
     }
-    if (doc.schema !== 2) { doc.schema = 2; n++; }
+    n += migrate3(doc);
+    if (doc.schema !== SCHEMA) { doc.schema = SCHEMA; n++; }
+    return n;
+  }
+  /** 0.0.2 -> 0.0.3: payment-method texts become payment methods, every debt without creditor gets its own creditor.
+   *  Only new records are created (never changed: existing ones), all deterministic (fixed id, ts 1, dev "mig"), so
+   *  devices migrating separately create identical records and every real edit wins. A record that exists
+   *  (also deleted) is never created again. Links are resolved when reading (see pmOf/credOf). */
+  function migrate3(doc) {
+    var r = doc.records, k, x, n = 0, pmNames = {};
+    for (k in r) {
+      x = r[k]; if (x.del) continue;
+      if (x.type === 'entry' && !x.pmId && x.method && normKey(x.method)) {
+        var key = normKey(x.method), nm = String(x.method).trim();
+        if (!pmNames[key] || nm < pmNames[key]) pmNames[key] = nm;
+      } else if (x.type === 'debt' && !('credId' in x)) {
+        var cid = 'credmig|' + k;
+        if (!r[cid]) { r[cid] = { id: cid, type: 'cred', name: String(x.name || '').slice(0, 80), ctype: guessCredType(x.name), note: '', ts: 1, dev: 'mig', del: false }; n++; }
+      }
+    }
+    for (var key2 in pmNames) {
+      var pid = 'pmmig|' + key2;
+      if (!r[pid]) { r[pid] = { id: pid, type: 'pm', name: pmNames[key2].slice(0, 60), ptype: guessPmType(pmNames[key2]), note: '', ts: 1, dev: 'mig', del: false }; n++; }
+    }
     return n;
   }
   /** True when the document still has v0.0.1 income/cost records (shown as a hint, nothing to do for the user). */
@@ -496,7 +593,8 @@
 
   /** Builds lookup tables once per render. */
   function buildIndex(doc) {
-    var idx = { debts: [], items: [], entries: [], debtById: {}, itemById: {}, entryById: {}, vals: {}, pays: {}, borrows: {} };
+    var idx = { debts: [], items: [], entries: [], debtById: {}, itemById: {}, entryById: {}, vals: {}, pays: {}, borrows: {},
+      pms: [], pmById: {}, pmByName: {}, creds: [], credById: {}, bills: [], billById: {}, bst: {} };
     var r = doc.records, k, x;
     for (k in r) {
       x = r[k]; if (x.del) continue;
@@ -507,6 +605,10 @@
         Object.defineProperty(e, '_plan', { value: plan(x), enumerable: false });
         idx.entries.push(e); idx.entryById[x.id] = e;
       }
+      else if (x.type === 'pm') { idx.pms.push(x); idx.pmById[x.id] = x; }
+      else if (x.type === 'cred') { idx.creds.push(x); idx.credById[x.id] = x; }
+      else if (x.type === 'bill') { idx.bills.push(x); idx.billById[x.id] = x; }
+      else if (x.type === 'bst') idx.bst[x.id] = x;
     }
     for (k in r) {
       x = r[k]; if (x.del) continue;
@@ -521,6 +623,18 @@
     idx.debts.sort(function (a, b) { return a.startMonth < b.startMonth ? -1 : a.startMonth > b.startMonth ? 1 : byName(a, b); });
     idx.items.sort(byName);
     idx.entries.sort(byName);
+    idx.pms.sort(byName); idx.creds.sort(byName);
+    idx.bills.sort(function (a, b) { return a.month < b.month ? -1 : a.month > b.month ? 1 : byName(a, b); });
+    // name lookup for 0.0.2 method texts: migrated record first, then the others in id order
+    idx.pms.slice().sort(function (a, b) { var am = a.id.slice(0, 6) === 'pmmig|', bm = b.id.slice(0, 6) === 'pmmig|'; return am !== bm ? (am ? -1 : 1) : (a.id < b.id ? -1 : 1); })
+      .forEach(function (p) { var k2 = normKey(p.name); if (k2 && !idx.pmByName[k2]) idx.pmByName[k2] = p; });
+    // creditor of every debt and debts per creditor ('' = unassigned)
+    idx.debtCred = {}; idx.credDebts = { '': [] };
+    idx.creds.forEach(function (c) { idx.credDebts[c.id] = []; });
+    idx.debts.forEach(function (d) {
+      var c = d.credId && idx.credById[d.credId] ? d.credId : (!('credId' in d) && idx.credById['credmig|' + d.id] ? 'credmig|' + d.id : '');
+      idx.debtCred[d.id] = c; idx.credDebts[c].push(d);
+    });
     return idx;
   }
 
@@ -577,10 +691,116 @@
     return out;
   }
 
+  // ---------- payment methods, creditors (0.0.3) ----------
+  /** Payment method of an entry/payment/bill status: its pmId, else (0.0.2 data) the method text by name. */
+  function pmOf(idx, rec) {
+    if (!rec) return null;
+    if (rec.pmId) return idx.pmById[rec.pmId] || null;
+    if (rec.method) return idx.pmByName[normKey(rec.method)] || null;
+    return null;
+  }
+  function pmName(idx, rec) { var p = pmOf(idx, rec); return p ? p.name : (rec && !rec.pmId && rec.method) || ''; }
+  function pmUsage(idx, pmId) {
+    var n = 0, k, p = idx.pmById[pmId];
+    idx.entries.forEach(function (e) { var q = pmOf(idx, e); if (q && q.id === pmId) n++; });
+    for (k in idx.pays) idx.pays[k].forEach(function (x) { if (x.pmId === pmId) n++; });
+    for (k in idx.borrows) idx.borrows[k].forEach(function (x) { if (x.pmId === pmId) n++; });
+    idx.bills.forEach(function (b) { if (b.pmId === pmId) n++; });
+    for (k in idx.bst) if (idx.bst[k].pmId === pmId) n++;
+    return p ? n : 0;
+  }
+  function credOf(idx, debt) { var c = idx.debtCred[debt.id]; return c ? idx.credById[c] : null; }
+  /** Purpose of a debt inside its creditor ("Vacation"); migrated debts show their old name. */
+  function debtLabel(idx, debt) { return debt.label || debt.name || ''; }
+  /** "Laura › Vacation" (or just the creditor when the debt has no own purpose). */
+  function debtFullName(idx, debt) {
+    var c = credOf(idx, debt), l = debtLabel(idx, debt);
+    if (!c) return l;
+    if (normKey(l) === normKey(c.name)) return c.name;
+    return c.name + ' \u203a ' + l;
+  }
+  /** Compat name stored in debt.name for 0.0.2 devices. */
+  function debtCompatName(credName, label) { return label ? (credName ? credName + ' · ' + label : label) : credName; }
+  /** Debts grouped by creditor as of the end of `month`. Migrated creditors whose debts all moved away are hidden.
+   *  [{cred (null = unassigned), id, rows: debtOverview rows, total, start, borrowed, paid, remainingAll, open}] */
+  function creditorOverview(idx, month) {
+    var ov = debtOverview(idx, month), byDebt = {}, out = [];
+    ov.rows.forEach(function (r) { byDebt[r.debt.id] = r; });
+    var ids = idx.creds.map(function (c) { return c.id; }).concat(['']);
+    ids.forEach(function (id) {
+      var ds = idx.credDebts[id] || [];
+      if (!ds.length && (id === '' || id.slice(0, 8) === 'credmig|')) return;
+      var g = { cred: id ? idx.credById[id] : null, id: id, rows: [], total: 0, start: 0, borrowed: 0, paid: 0, remainingAll: 0, open: 0 };
+      ds.forEach(function (d) {
+        var r = byDebt[d.id]; g.rows.push(r);
+        g.total += Math.max(0, r.remaining); g.start += d.start; g.borrowed += r.borrowed; g.paid += r.paid; g.remainingAll += r.remainingAll;
+        if (r.status === 'open') g.open++;
+      });
+      out.push(g);
+    });
+    return { groups: out, total: ov.total, rows: ov.rows };
+  }
+
+  // ---------- bills (0.0.3): living costs + subscriptions + manual bills, paid/open per month ----------
+  /** All bills of a month: [{key, srcId, kind: entry|manual, entry|bill, month, name, provider, cat, amount, dates, due, paid, paidDate, pm, status}] */
+  function billsInMonth(idx, month) {
+    var out = [];
+    idx.entries.forEach(function (e) {
+      if (e.kind !== 'cost' && e.kind !== 'sub') return;
+      var dates = occurrencesInMonth(e, month); if (!dates.length) return;
+      out.push(billRow(idx, { kind: 'entry', srcId: e.id, entry: e, month: month, name: e.name, provider: e.provider || '', cat: e.cat || '',
+        amount: dates.length * (e.amount || 0), dates: dates, due: dates[0], pm: pmOf(idx, e) }));
+    });
+    idx.bills.forEach(function (b) {
+      if (b.month !== month) return;
+      out.push(billRow(idx, { kind: 'manual', srcId: b.id, bill: b, month: month, name: b.name || b.provider, provider: b.provider || '', cat: b.cat || '',
+        amount: b.amount || 0, dates: b.due ? [b.due] : [], due: b.due || '', pm: pmOf(idx, b) }));
+    });
+    out.sort(function (a, b) { var x = a.due || '9', y = b.due || '9'; return x < y ? -1 : x > y ? 1 : (normKey(a.name) < normKey(b.name) ? -1 : normKey(a.name) > normKey(b.name) ? 1 : (a.srcId < b.srcId ? -1 : 1)); });
+    return out;
+  }
+  function billRow(idx, r) {
+    var st = idx.bst['bst|' + r.srcId + '|' + r.month] || null;
+    r.key = r.srcId + '|' + r.month; r.status = st; r.paid = !!(st && st.paid); r.paidDate = st && st.paid ? st.paidDate || '' : '';
+    if (st && st.pmId && idx.pmById[st.pmId]) r.pm = idx.pmById[st.pmId];
+    return r;
+  }
+  function billTotals(list) {
+    var t = { total: 0, paid: 0, open: 0, count: list.length, paidCount: 0 };
+    list.forEach(function (b) { t.total += b.amount; if (b.paid) { t.paid += b.amount; t.paidCount++; } else t.open += b.amount; });
+    return t;
+  }
+  /** Bills of several months, optionally only one provider (compared with normKey; '' = all). */
+  function billsBetween(idx, from, to, provider) {
+    var pk = normKey(provider || ''), out = [];
+    monthsBetween(from, to).forEach(function (m) {
+      billsInMonth(idx, m).forEach(function (b) { if (!pk || normKey(b.provider) === pk) out.push(b); });
+    });
+    return out;
+  }
+  /** All provider names in use (entries of kind cost/sub and manual bills), sorted, one per normKey. */
+  function providers(idx) {
+    var seen = {}, out = [];
+    var add = function (p) { var k = normKey(p); if (k && !seen[k]) { seen[k] = 1; out.push(String(p).trim()); } };
+    idx.entries.forEach(function (e) { if (e.kind !== 'income') add(e.provider); });
+    idx.bills.forEach(function (b) { add(b.provider); });
+    return out.sort(function (a, b) { return normKey(a) < normKey(b) ? -1 : 1; });
+  }
+  /** Last manual amount entered for a provider before `month` (helps entering a monthly invoice). */
+  function lastBillAmount(idx, provider, month) {
+    var pk = normKey(provider), best = null;
+    idx.bills.forEach(function (b) { if (normKey(b.provider) === pk && b.month < month && (!best || b.month > best.month)) best = b; });
+    return best;
+  }
+
   /** Everything the month screen shows. */
   function monthSummary(idx, month) {
     var s = { month: month, incomes: [], costs: [], subs: [], debts: [],
-      totals: { income: 0, costs: 0, subs: 0, payments: 0, borrowedCash: 0, borrowed: 0 }, surplus: 0 };
+      bills: [], totals: { income: 0, costs: 0, subs: 0, bills: 0, payments: 0, borrowedCash: 0, borrowed: 0 }, surplus: 0 };
+    for (var bi = 0; bi < idx.bills.length; bi++) {
+      var b = idx.bills[bi]; if (b.month !== month) continue;
+      s.bills.push({ bill: b, amount: b.amount || 0 }); s.totals.bills += b.amount || 0;
+    }
     for (var i = 0; i < idx.entries.length; i++) {
       var en = idx.entries[i], dates = occurrencesInMonth(en, month);
       if (!dates.length) continue;
@@ -600,7 +820,7 @@
       s.debts.push({ debt: d, before: before, payment: pay, borrowed: bsum, borrowedCash: bcash, after: after, borrows: br });
       s.totals.payments += pay; s.totals.borrowed += bsum; s.totals.borrowedCash += bcash;
     }
-    s.surplus = s.totals.income + s.totals.borrowedCash - s.totals.costs - s.totals.subs - s.totals.payments;
+    s.surplus = s.totals.income + s.totals.borrowedCash - s.totals.costs - s.totals.subs - s.totals.bills - s.totals.payments;
     return s;
   }
 
@@ -637,6 +857,7 @@
     }
     for (r in idx.pays) idx.pays[r].forEach(function (p) { upd(p.month); });
     for (r in idx.borrows) idx.borrows[r].forEach(function (p) { upd(p.month); });
+    (idx.bills || []).forEach(function (b) { upd(b.month); });
     return { from: lo || fallback, to: hi || fallback };
   }
 
@@ -695,7 +916,10 @@
     KINDS: KINDS, normSched: normSched, normEnd: normEnd, occurrences: occurrences, occurrencesInMonth: occurrencesInMonth,
     nextOccurrence: nextOccurrence, lastOccurrence: lastOccurrence, firstOccurrence: firstOccurrence, entryStatus: entryStatus,
     monthlyEquivalent: monthlyEquivalent, makeEntry: makeEntry, migrate: migrate, hasLegacy: hasLegacy, legacyEntries: legacyEntries,
-    upcoming: upcoming
+    upcoming: upcoming, SCHEMA: SCHEMA, PM_TYPES: PM_TYPES, CRED_TYPES: CRED_TYPES, normKey: normKey, guessPmType: guessPmType, guessCredType: guessCredType,
+    pmOf: pmOf, pmName: pmName, pmUsage: pmUsage, credOf: credOf, debtLabel: debtLabel, debtFullName: debtFullName, debtCompatName: debtCompatName,
+    creditorOverview: creditorOverview, billsInMonth: billsInMonth, billTotals: billTotals, billsBetween: billsBetween, providers: providers,
+    lastBillAmount: lastBillAmount, makeBill: makeBill, makePm: makePm, makeCred: makeCred
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.MCCore = api;
 })(this);

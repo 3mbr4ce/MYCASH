@@ -1,5 +1,5 @@
 ; MYCASH - per-user Windows x64 installer (NSIS 3.x, Unicode). Adapted from MYYT's installer.
-; Build:  makensis -DVERSION=0.0.2 installer/MYCASH.nsi   (or installer/build-installer.sh)
+; Build:  makensis -DVERSION=0.0.3 installer/MYCASH.nsi   (or installer/build-installer.sh)
 ; Installs to %LOCALAPPDATA%\Programs\MYCASH without admin rights.
 ; User data (%LOCALAPPDATA%\MYCASH: data\data.json, data\sync.json with paired devices, WebView2 profile) is never
 ; touched by install/upgrade and is kept on uninstall unless "Delete my data too" is ticked.
@@ -11,7 +11,7 @@ SetCompressor /SOLID lzma
 RequestExecutionLevel user
 
 !ifndef VERSION
-  !define VERSION "0.0.2"
+  !define VERSION "0.0.3"
 !endif
 !ifndef VERSION4
   !define VERSION4 "${VERSION}.0"

@@ -122,7 +122,7 @@
   // ---------- report layout: header with the MYCASH mark, titled blocks, tables with page breaks, footer ----------
   var COL = { text: '#111111', muted: '#6b6f76', line: '#d9dbe0', head: '#f1f2f5', accent: '#5865F2', good: '#1a7f37', bad: '#c62828', mark: '#121214', dot: '#8be5f3' };
 
-  /** spec: {landscape, title, subtitle, exported ("Exported 28.11.2026, 05:12"), brand ("MYCASH v0.0.2"),
+  /** spec: {landscape, title, subtitle, exported ("Exported 28.11.2026, 05:12"), brand ("MYCASH v0.0.3"),
    *        pageLabel(i, n), blocks: [{title, cols: [{h, w (relative), align}], rows: [[cell...]], foot: [cell...], empty}]}
    *  cell: string or {t, bold, color}. Returns the Doc. */
   function report(spec) {

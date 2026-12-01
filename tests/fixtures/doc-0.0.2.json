@@ -1,0 +1,249 @@
+{
+ "format": "mycash",
+ "schema": 2,
+ "records": {
+  "mx4s6y3zvqb3dp9rhgrf": {
+   "type": "debt",
+   "name": "Bank loan",
+   "start": 500000,
+   "startMonth": "2026-11",
+   "note": "",
+   "id": "mx4s6y3zvqb3dp9rhgrf",
+   "ts": 1764500000000,
+   "dev": "phone002",
+   "del": false
+  },
+  "mx4s6y3ztgw9xut1da2j": {
+   "type": "debt",
+   "name": "Laura",
+   "start": 30000,
+   "startMonth": "2026-11",
+   "note": "",
+   "id": "mx4s6y3ztgw9xut1da2j",
+   "ts": 1764500000001,
+   "dev": "phone002",
+   "del": false
+  },
+  "mx4s6y3zuh9114zlocpb": {
+   "type": "debt",
+   "name": "Credit card",
+   "start": 120000,
+   "startMonth": "2026-11",
+   "note": "",
+   "id": "mx4s6y3zuh9114zlocpb",
+   "ts": 1764500000002,
+   "dev": "phone002",
+   "del": false
+  },
+  "pay|mx4s6y3zvqb3dp9rhgrf|2026-11": {
+   "id": "pay|mx4s6y3zvqb3dp9rhgrf|2026-11",
+   "type": "pay",
+   "debtId": "mx4s6y3zvqb3dp9rhgrf",
+   "month": "2026-11",
+   "amount": 25000,
+   "ts": 1764500000003,
+   "dev": "phone002",
+   "del": false
+  },
+  "pay|mx4s6y3ztgw9xut1da2j|2026-11": {
+   "id": "pay|mx4s6y3ztgw9xut1da2j|2026-11",
+   "type": "pay",
+   "debtId": "mx4s6y3ztgw9xut1da2j",
+   "month": "2026-11",
+   "amount": 10000,
+   "ts": 1764500000004,
+   "dev": "phone002",
+   "del": false
+  },
+  "pay|mx4s6y3zuh9114zlocpb|2026-12": {
+   "id": "pay|mx4s6y3zuh9114zlocpb|2026-12",
+   "type": "pay",
+   "debtId": "mx4s6y3zuh9114zlocpb",
+   "month": "2026-12",
+   "amount": 40000,
+   "ts": 1764500000005,
+   "dev": "phone002",
+   "del": false
+  },
+  "mx4s6y3zj37msr1djo42": {
+   "type": "borrow",
+   "debtId": "mx4s6y3ztgw9xut1da2j",
+   "month": "2026-12",
+   "amount": 15000,
+   "note": "car repair",
+   "cash": true,
+   "id": "mx4s6y3zj37msr1djo42",
+   "ts": 1764500000006,
+   "dev": "phone002",
+   "del": false
+  },
+  "mx4s6y3zftx0xrzgd41n": {
+   "type": "entry",
+   "kind": "income",
+   "name": "Salary",
+   "amount": 250000,
+   "cat": "",
+   "method": "Girokonto",
+   "note": "",
+   "sched": {
+    "cyc": "monthly",
+    "unit": "m",
+    "every": 1,
+    "start": "2026-11-01",
+    "day": 1,
+    "last": false
+   },
+   "end": {
+    "type": "none"
+   },
+   "id": "mx4s6y3zftx0xrzgd41n",
+   "ts": 1764500000007,
+   "dev": "phone002",
+   "del": false
+  },
+  "mx4s6y3zkzotw777n7x6": {
+   "type": "entry",
+   "kind": "cost",
+   "name": "Rent",
+   "amount": 90000,
+   "cat": "Rent",
+   "method": "Girokonto ",
+   "note": "",
+   "sched": {
+    "cyc": "monthly",
+    "unit": "m",
+    "every": 1,
+    "start": "2026-11-03",
+    "day": 3,
+    "last": false
+   },
+   "end": {
+    "type": "none"
+   },
+   "id": "mx4s6y3zkzotw777n7x6",
+   "ts": 1764500000008,
+   "dev": "phone002",
+   "del": false
+  },
+  "mx4s6y3zyljod5wixosx": {
+   "type": "entry",
+   "kind": "cost",
+   "name": "Internet",
+   "amount": 3999,
+   "cat": "Phone & internet",
+   "method": "girokonto",
+   "note": "",
+   "sched": {
+    "cyc": "monthly",
+    "unit": "m",
+    "every": 1,
+    "start": "2026-11-15",
+    "day": 15,
+    "last": false
+   },
+   "end": {
+    "type": "none"
+   },
+   "id": "mx4s6y3zyljod5wixosx",
+   "ts": 1764500000009,
+   "dev": "phone002",
+   "del": false
+  },
+  "mx4s6y3zavnrc92t2zo7": {
+   "type": "entry",
+   "kind": "cost",
+   "name": "Groceries",
+   "amount": 35000,
+   "cat": "Food",
+   "method": "Bargeld",
+   "note": "",
+   "sched": {
+    "cyc": "monthly",
+    "unit": "m",
+    "every": 1,
+    "start": "2026-11-01",
+    "day": 1,
+    "last": false
+   },
+   "end": {
+    "type": "none"
+   },
+   "id": "mx4s6y3zavnrc92t2zo7",
+   "ts": 1764500000010,
+   "dev": "phone002",
+   "del": false
+  },
+  "mx4s6y3za8fgmaq1fb8x": {
+   "type": "entry",
+   "kind": "sub",
+   "name": "Phone plan",
+   "amount": 1500,
+   "cat": "Mobile",
+   "method": "PayPal",
+   "note": "",
+   "sched": {
+    "cyc": "monthly",
+    "unit": "m",
+    "every": 1,
+    "start": "2026-11-20",
+    "day": 20,
+    "last": false
+   },
+   "end": {
+    "type": "none"
+   },
+   "id": "mx4s6y3za8fgmaq1fb8x",
+   "ts": 1764500000011,
+   "dev": "phone002",
+   "del": false
+  },
+  "mx4s6y3zh1pcgaegi6zx": {
+   "type": "entry",
+   "kind": "sub",
+   "name": "Streaming",
+   "amount": 1399,
+   "cat": "Streaming",
+   "method": "Visa Karte",
+   "note": "",
+   "sched": {
+    "cyc": "monthly",
+    "unit": "m",
+    "every": 1,
+    "start": "2026-11-10",
+    "day": 10,
+    "last": false
+   },
+   "end": {
+    "type": "none"
+   },
+   "id": "mx4s6y3zh1pcgaegi6zx",
+   "ts": 1764500000012,
+   "dev": "phone002",
+   "del": false
+  },
+  "mx4s6y3zy5jfdmr6uqmp": {
+   "type": "entry",
+   "kind": "sub",
+   "name": "Cloud",
+   "amount": 2999,
+   "cat": "Cloud",
+   "method": "",
+   "note": "",
+   "sched": {
+    "cyc": "yearly",
+    "unit": "m",
+    "every": 12,
+    "start": "2026-11-05",
+    "day": 5,
+    "last": false
+   },
+   "end": {
+    "type": "none"
+   },
+   "id": "mx4s6y3zy5jfdmr6uqmp",
+   "ts": 1764500000013,
+   "dev": "phone002",
+   "del": false
+  }
+ }
+}
