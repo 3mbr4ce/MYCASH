@@ -82,6 +82,7 @@ Manual bills count as living costs in the surplus. The bill status is tracking o
   a debt without a `credId` field uses `credmig|<id>`; a debt whose creditor was deleted shows under "Unassigned".
 
 ## Mixed versions
+- v0.0.4 only changes the navigation (menu button instead of the tab bar); data and sync are the same as v0.0.3.
 - v0.0.1 and v0.0.2 still pair and sync. v0.0.1 ignores the new record types but stores and forwards them.
 - A v0.0.1 device does not show entries created on v0.0.2. Update all devices to v0.0.2 soon.
 - v0.0.2 and v0.0.3 pair and sync; 0.0.2 stores and forwards `pm`, `cred`, `bill` and `bst` records unchanged.

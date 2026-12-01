@@ -4,7 +4,7 @@
  * 0.0.3: Payment methods ("Paid with" everywhere), creditors above debts, Bills (paid/open per month), bills and creditor PDFs. */
 (function () {
   'use strict';
-  var C = window.MCCore, N = window.MCN, I = window.MCI18n, VERSION = '0.0.3';
+  var C = window.MCCore, N = window.MCN, I = window.MCI18n, VERSION = '0.0.4';
   var S = {
     store: null, idx: null, info: null, peers: [], view: 'dash', month: C.currentMonth(),
     layout: 'mobile', syncing: {}, lastSyncMsg: '', modal: null, lang: 'de', prefs: {}, showEnded: false,
@@ -41,6 +41,7 @@
     min: '<path d="M5 12h14"/>', max: '<rect width="16" height="16" x="4" y="4" rx="1"/>',
     wifi: '<path d="M12 20h.01"/><path d="M2 8.82a15 15 0 0 1 20 0"/><path d="M5 12.859a10 10 0 0 1 14 0"/><path d="M8.5 16.429a5 5 0 0 1 7 0"/>',
     receipt: '<path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8"/><path d="M12 17.5v-11"/>',
+    menu: '<line x1="4" x2="20" y1="12" y2="12"/><line x1="4" x2="20" y1="6" y2="6"/><line x1="4" x2="20" y1="18" y2="18"/>',
     cog: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
     file: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M12 18v-6"/><path d="m9 15 3 3 3-3"/>',
     clock: '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
@@ -133,8 +134,8 @@
 
   // ---------- layout ----------
   function tabs() {
-    return [['dash', T('Dashboard'), 'home'], ['month', T('Months'), 'calendar'], ['rec', T('Recurring'), 'repeat'], ['bills', T('Bills'), 'bills'],
-      ['debts', T('Debts'), 'wallet'], ['pm', S.layout === 'mobile' ? T('Pay methods') : T('Payment methods'), 'card'], ['overview', T('Overview'), 'chart'], ['sync', T('Sync'), 'sync']];
+    return [['dash', T('Dashboard'), 'home'], ['rec', T('Recurring'), 'repeat'], ['month', T('Months'), 'calendar'], ['bills', T('Bills'), 'bills'],
+      ['debts', T('Debts'), 'wallet'], ['pm', T('Payment methods'), 'card'], ['overview', T('Overview'), 'chart'], ['sync', T('Sync'), 'sync']];
   }
   function render() {
     var app = $('#app'); if (!app || !S.store) return;
@@ -144,27 +145,38 @@
     document.documentElement.lang = S.lang;
     var V = { dash: viewDash, month: viewMonth, rec: viewRec, bills: viewBills, debts: viewDebts, pm: viewPm, overview: viewOverview, sync: viewSync }[S.view] || viewDash;
     var body = V(), html = '', TB = tabs();
-    var cog = '<button class="cog" data-a="settings" id="cogbtn" title="' + esc(T('Settings')) + '" aria-label="' + esc(T('Settings')) + '">' + ic('cog') + '</button>';
+    // 0.0.4: no tab bar. Navigation is a floating menu button (bottom right) with a vertical menu panel above it.
+    var menu = '<div id="navback" class="navback"></div><nav id="navmenu" class="navmenu" aria-label="' + esc(T('Menu')) + '" aria-hidden="true">';
+    TB.forEach(function (t) { menu += '<button class="navitem' + (S.view === t[0] ? ' on' : '') + '" data-tab="' + t[0] + '"' + (S.view === t[0] ? ' aria-current="page"' : '') + '>' + ic(t[2]) + '<span>' + esc(t[1]) + '</span></button>'; });
+    menu += '<div class="navsep"></div><button class="navitem" data-a="settings" id="cogbtn">' + ic('cog') + '<span>' + esc(T('Settings')) + '</span></button></nav>' +
+      '<button id="fab" class="fab" aria-expanded="false" aria-controls="navmenu" title="' + esc(T('Menu')) + '" aria-label="' + esc(T('Menu')) + '">' +
+      '<span class="fi fi-menu">' + ic('menu') + '</span><span class="fi fi-x">' + ic('x') + '</span></button>';
     if (S.layout === 'desktop') {
-      html += '<div class="topbar" id="tb"><div class="brand">' + appIcon('C$', 'logo') + 'MYCASH</div><div class="tabs">';
-      TB.forEach(function (t) { html += '<button class="tab' + (S.view === t[0] ? ' on' : '') + '" data-tab="' + t[0] + '">' + ic(t[2]) + esc(t[1]) + '</button>'; });
-      html += '</div><div class="drag" id="drag"></div>';
+      html += '<div class="topbar" id="tb"><div class="brand">' + appIcon('C$', 'logo') + 'MYCASH</div>';
+      html += '<div class="drag" id="drag"></div>';
       if (N.platform === 'windows') html += '<div class="winbtns"><button data-win="min" title="' + esc(T('Minimize')) + '">' + ic('min') + '</button><button data-win="max" title="' + esc(T('Maximize')) + '">' + ic('max') + '</button><button class="close" data-win="close" title="' + esc(T('Close')) + '">' + ic('x') + '</button></div>';
       html += '</div><div id="main"><div class="page">' + body + '</div></div>';
-      html += '<div class="footer"><button class="tag" data-a="suite">' + tagHTML() + '</button><span class="grow"></span><span>' + esc(syncFooter()) + '</span>' + cog + '</div>';
+      html += '<div class="footer"><span class="side">' + esc(syncFooter()) + '</span><button class="tag" data-a="suite">' + tagHTML() + '</button><span class="side"></span></div>';
       if (N.platform === 'windows') ['n', 's', 'w', 'e', 'nw', 'ne', 'sw', 'se'].forEach(function (e) { html += '<div class="edge ' + e + '" data-edge="' + e + '"></div>'; });
     } else {
       html += '<div id="main"><div class="page">' + body + '</div></div>';
-      html += '<div class="bottomnav">';
-      TB.forEach(function (t) { html += '<button class="' + (S.view === t[0] ? 'on' : '') + '" data-tab="' + t[0] + '">' + ic(t[2]) + '<span>' + esc(t[1]) + '</span></button>'; });
-      html += '</div><div class="tagrow"><span class="grow"></span><button class="tag" data-a="suite">' + tagHTML() + '</button><span class="grow right">' + cog + '</span></div>';
+      html += '<div class="tagrow"><button class="tag" data-a="suite">' + tagHTML() + '</button></div>';
     }
+    html += menu;
     app.innerHTML = html;
     $('#main').scrollTop = sc;
-    var on = $('.bottomnav button.on'), bn = $('.bottomnav');
-    if (on && bn && bn.scrollWidth > bn.clientWidth) { var l = on.offsetLeft - (bn.clientWidth - on.offsetWidth) / 2; bn.scrollLeft = l < 0 ? 0 : l; }
     if (focusId && document.getElementById(focusId) && !$('#modal')) { var el = document.getElementById(focusId); el.focus(); }
+    $('#fab').onclick = function () { setMenu(!menuOpen()); };
+    $('#navback').onclick = function () { setMenu(false); };
     bindPage();
+  }
+  function menuOpen() { var f = $('#fab'); return !!(f && f.classList.contains('open')); }
+  function setMenu(open) {
+    var f = $('#fab'), m = $('#navmenu'), b = $('#navback'); if (!f) return;
+    [f, m, b].forEach(function (x) { x.classList.toggle('open', open); });
+    f.setAttribute('aria-expanded', open ? 'true' : 'false'); m.setAttribute('aria-hidden', open ? 'false' : 'true');
+    var lb = open ? T('Close menu') : T('Menu'); f.title = lb; f.setAttribute('aria-label', lb);
+    if (open) { var on = $('.navitem.on', m); if (on) on.scrollIntoView({ block: 'nearest' }); }
   }
   function syncFooter() {
     if (!S.info) return '';
@@ -594,7 +606,7 @@
     });
     list += '</div>';
     var how = '<div class="card"><h2>' + ic('check') + esc(T('How merging works')) + '</h2><div class="muted small">' + esc(T('Every debt, payment and recurring entry is kept as its own record with the time of its last change. When two devices sync, each record keeps the newest version, so edits on different devices never overwrite each other unless both changed the same record; then the later change wins. Deleted records stay deleted on all devices.')) + '</div>' +
-      '<div class="muted small" style="margin-top:8px">' + esc(T('Use MYCASH 0.0.3 on all paired devices: older versions still sync, but they do not show payment methods, creditors and bills.')) + '</div></div>';
+      '<div class="muted small" style="margin-top:8px">' + esc(T('Use MYCASH 0.0.3 or newer on all paired devices: older versions still sync, but they do not show payment methods, creditors and bills.')) + '</div></div>';
     if (S.layout === 'desktop') return h + '<div class="grid two"><div class="col">' + dev + pair + '</div><div class="col">' + list + how + '</div></div>';
     return h + '<div class="grid">' + dev + pair + list + how + '</div>';
   }
@@ -607,8 +619,8 @@
   // ---------- events ----------
   function go(view) { if (view === 'bills' && S.view === 'month') S.billMonth = S.month; S.view = view; if (view === 'sync') refreshSync(); closeModal(true); render(); $('#main').scrollTop = 0; }
   function bindPage() {
-    $$('[data-tab]').forEach(function (b) { b.onclick = function () { go(b.getAttribute('data-tab')); }; });
-    $$('[data-a]').forEach(function (b) { if (!b.closest('#modal')) b.onclick = function (e) { action(b.getAttribute('data-a'), e); }; });
+    $$('[data-tab]').forEach(function (b) { b.onclick = function () { setMenu(false); go(b.getAttribute('data-tab')); }; });
+    $$('[data-a]').forEach(function (b) { if (!b.closest('#modal')) b.onclick = function (e) { if (b.closest('#navmenu')) setMenu(false); action(b.getAttribute('data-a'), e); }; });
     $$('[data-win]').forEach(function (b) { b.onclick = function () { N.win(b.getAttribute('data-win')); }; });
     $$('[data-edge]').forEach(function (b) { b.onmousedown = function (e) { e.preventDefault(); N.win('resize', { n: 12, s: 15, w: 10, e: 11, nw: 13, ne: 14, sw: 16, se: 17 }[b.getAttribute('data-edge')]); }; });
     var dr = $('#drag') || null;
@@ -733,6 +745,7 @@
   function enterSubmits(m, sel) { $$('input', m).forEach(function (i) { if (i.type === 'date' || i.type === 'checkbox') return; i.onkeydown = function (e) { if (e.key === 'Enter') $(sel).click(); }; }); }
   document.addEventListener('keydown', function (e) {
     if ((e.key === 'Escape' || e.key === 'Esc') && $('#modal')) { e.preventDefault(); closeModal(); }
+    else if ((e.key === 'Escape' || e.key === 'Esc') && menuOpen()) { e.preventDefault(); setMenu(false); $('#fab').focus(); }
   });
 
   // ----- recurring entry editor (income, living cost, subscription) -----
@@ -1482,7 +1495,7 @@
       if (ev === 'change') reloadFromNative().then(refreshSync);
       else if (ev === 'pair') { if (!pairPoll) refreshSync(); }
       else if (ev === 'resume') { refreshSync().then(function () { syncAll(false); }); }
-      else if (ev === 'back') { if ($('#modal')) closeModal(); else if (S.view !== 'dash') go('dash'); else N.call('exit'); }
+      else if (ev === 'back') { if ($('#modal')) closeModal(); else if (menuOpen()) setMenu(false); else if (S.view !== 'dash') go('dash'); else N.call('exit'); }
     });
     var sp = splash();
     Promise.all([N.call('info'), N.call('load'), N.call('peers'), N.call('prefs')]).then(function (r) {

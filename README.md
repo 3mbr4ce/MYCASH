@@ -5,8 +5,8 @@ subscriptions as recurring entries with their own schedule, payment methods, cre
 sub-debts, a monthly bills list with paid/open status, immediate surplus/shortfall, month and global overviews, PDF export, euro in German format (1.234,56 €), local storage, LAN-only device sync.
 Same app on Android and Windows. UI in German or English (Settings → General).
 
-- Version: see `VERSION` (0.0.3). Android package ID: `com.mysuite.mycash` (stable, never change).
-- Android: versionCode 3, versionName 0.0.3, minSdk 26 (Android 8.0), targetSdk 34.
+- Version: see `VERSION` (0.0.4). Android package ID: `com.mysuite.mycash` (stable, never change).
+- Android: versionCode 4, versionName 0.0.4, minSdk 26 (Android 8.0), targetSdk 34.
 - Windows: Windows 10/11 x64 with the Microsoft Edge WebView2 Runtime (preinstalled on Windows 11 and most Windows 10 PCs).
 
 ## Installation
@@ -40,6 +40,9 @@ Both devices must be in the same home network and MYCASH must be open on both. O
 6-digit code. After that, "Sync now" exchanges all changes. Nothing leaves your network.
 
 ## Using MYCASH
+- **Navigation**: the round menu button at the bottom right opens the menu with all sections (Dashboard, Recurring,
+  Months, Bills, Debts, Payment methods, Overview, Sync) and Settings; the current section is highlighted. It closes when
+  you pick an item, tap the button (X) again, tap outside, press Escape or the Android back button.
 - **Dashboard**: this month at a glance (income, costs, debt payments, surplus), next charges, quick buttons.
 - **Months**: read-only view of each month with every charge. The only input here are the debt payments of the month.
 - **Recurring** (DE "Fixposten"): income, living costs and subscriptions. Each entry has a schedule
@@ -61,7 +64,7 @@ Both devices must be in the same home network and MYCASH must be open on both. O
   payment method, totals paid/open); *Creditor* (detailed debt page for one person/institution: every sub-debt with
   start amount, borrowing, payment history, remaining balance and the total).
   Android saves via the system "Save as" dialog and then offers Share/Open; Windows shows a Save dialog and then Open/Show in folder.
-- **Settings** (cog at the bottom right): language, "Reset all data" (deletes data, pairings, settings and the app cache on this device only), Apps, About.
+- **Settings** (last item in the menu): language, "Reset all data" (deletes data, pairings, settings and the app cache on this device only), Apps, About.
 - Pop-ups close only with Escape (Android: back button), the X / Cancel button or by confirming – not by clicking outside.
 
 ## Stack
@@ -99,7 +102,7 @@ Not in git. **Keep it and reuse it for every version**, otherwise Android cannot
 - `node tests/lan-e2e.js go java` (also `go go`, `java go`, `java java`) – real TCP sync between Go and Java nodes,
   mixed 0.0.1/0.0.2/0.0.3 data (payment methods, creditors, bills, a 0.0.2-style edit), prefs and reset. Needs `GO_PEER` (built `desktop/cmd/mycash-peer`), `JAVA` and
   `JVMPEER_CP` (classes of `android/src/.../net` + `android/test/jvmpeer` and the ZXing jar).
-- `node tests/ui-browser.js <out-dir>` – UI in headless Chromium with a mock bridge (screenshots, 0.0.2 data opened in 0.0.3,
+- `node tests/ui-browser.js <out-dir>` – UI in headless Chromium with a mock bridge (screenshots, menu button and menu, 0.0.2 data opened in 0.0.3,
   all four PDF reports checked with `pdftotext`).
   Needs `PUPPETEER_CORE` (path to puppeteer-core) and `CHROME`.
 

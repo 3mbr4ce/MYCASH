@@ -24,7 +24,7 @@
   } else {
     // ---- browser mock: data in localStorage, pairing simulated ----
     var LS = window.localStorage, peers = JSON.parse(LS.getItem('mc.peers') || '[]'), sess = null;
-    var info = JSON.parse(LS.getItem('mc.info') || 'null') || { deviceId: 'browser' + Math.floor(Math.random() * 1e6), name: 'This browser', kind: 'browser', version: '0.0.3', port: 47870, ips: ['192.168.1.20'], listening: true, listenError: '' };
+    var info = JSON.parse(LS.getItem('mc.info') || 'null') || { deviceId: 'browser' + Math.floor(Math.random() * 1e6), name: 'This browser', kind: 'browser', version: '0.0.4', port: 47870, ips: ['192.168.1.20'], listening: true, listenError: '' };
     LS.setItem('mc.info', JSON.stringify(info));
     function fakeMatrix(text) { // NOT a real QR code: a deterministic pattern so the layout can be previewed
       var n = 33, rows = [], h = 7;

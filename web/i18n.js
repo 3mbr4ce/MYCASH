@@ -114,7 +114,8 @@
     'Stored data could not be read – started empty (old file kept as backup)': 'Gespeicherte Daten waren nicht lesbar – leer gestartet (alte Datei als Sicherung behalten)',
     'General': 'Allgemein', 'Data': 'Daten', 'Apps': 'Apps',
     // 0.0.3
-    'Unpaid': 'Offen', 'not used yet': 'noch nicht verwendet', 'Pay methods': 'Zahlarten',
+    'Menu': 'Menü', 'Close menu': 'Menü schließen',
+    'Unpaid': 'Offen', 'not used yet': 'noch nicht verwendet',
     'Bills': 'Rechnungen',
     'Payment methods': 'Zahlungsarten',
     'Other bills': 'Weitere Rechnungen',
@@ -171,7 +172,7 @@
     'deleted': 'gelöscht',
     'No payment method': 'Ohne Zahlungsart',
     'Payments per creditor': 'Zahlungen je Gläubiger',
-    'Use MYCASH 0.0.3 on all paired devices: older versions still sync, but they do not show payment methods, creditors and bills.': 'Nutze MYCASH 0.0.3 auf allen gekoppelten Geräten: Ältere Versionen synchronisieren weiter, zeigen aber keine Zahlungsarten, Gläubiger und Rechnungen.',
+    'Use MYCASH 0.0.3 or newer on all paired devices: older versions still sync, but they do not show payment methods, creditors and bills.': 'Nutze MYCASH 0.0.3 oder neuer auf allen gekoppelten Geräten: Ältere Versionen synchronisieren weiter, zeigen aber keine Zahlungsarten, Gläubiger und Rechnungen.',
     'Provider / company (optional)': 'Anbieter / Firma (optional)',
     'e.g. Telekom, Vodafone, landlord': 'z. B. Telekom, Vodafone, Vermieter',
     'Received on (account)': 'Eingang auf (Konto)',

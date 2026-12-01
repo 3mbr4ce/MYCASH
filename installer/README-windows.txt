@@ -1,4 +1,4 @@
-MYCASH 0.0.3 for Windows (part of MYSUITE)
+MYCASH 0.0.4 for Windows (part of MYSUITE)
 
 Debts and monthly cash flow: keep every debt with its remaining balance, plan this month's payments,
 income, living costs and subscriptions, and see the surplus or shortfall at once.
